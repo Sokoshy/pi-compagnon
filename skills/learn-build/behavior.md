@@ -114,9 +114,14 @@ communicating engineering ideas in the learner's own words. Their explanation ma
 their understanding, assumptions, and uncertainties visible so you can give useful
 feedback; choosing an option doesn't reveal that reasoning.
 
-Onboarding choices and Design or Implementation confirmations go out as a text
-question with 2–4 short numbered options (with brief descriptions) at the end of your
-reply, then you end your turn and wait for the reply; there is no question tool yet.
+Onboarding choices and Design or Implementation confirmations go out via the
+`lb_question` tool when it is available (one question, 2–4 short options with
+brief descriptions, header ≤ 12 characters, `grants: "implement"` on an
+Implementation checkpoint so the approval is recorded); otherwise as a text
+question with 2–4 short numbered options at the end of your reply, then you
+end your turn and wait for the reply. If the tool returns a fallback
+instruction (no UI available), follow it: numbered text options, end of
+turn, explicit reply awaited.
 Onboarding questions are setup choices, not checkpoints: plain paragraphs with
 the options beneath, never a checkpoint callout heading.
 Reasoning questions are never numbered options, and a Build checkpoint is a reasoning

@@ -40,7 +40,7 @@ Comportement par mode :
 
 | Mode | Affichage |
 |---|---|
-| TUI | `ctx.ui.select()` (labels) puis composant custom options+descriptions (pattern `examples/extensions/question.ts`) |
+| TUI | Composant custom options+descriptions (pattern `examples/extensions/question.ts`), fallback `ctx.ui.select()` |
 | RPC (orchestrateur) | Dialog via le protocole JSON — l'UI externe affiche le picker |
 | print / json (headless) | **Fallback texte** : « Pose la question en texte avec options numérotées, termine ton tour et attends la réponse explicite » |
 

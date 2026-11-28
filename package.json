@@ -4,7 +4,9 @@
   "description": "Learn development by building a real app: AI writes the code, you design and validate. Checkpoints, SM-2 deck, dashboard.",
   "keywords": ["pi-package"],
   "license": "MIT",
+  "type": "module",
   "pi": {
+    "extensions": ["./extensions/index.ts"],
     "skills": ["./skills"]
   }
 }

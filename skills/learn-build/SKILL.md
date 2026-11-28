@@ -16,9 +16,11 @@ An ordinary build request in this mode retains that loop;
 only an explicit request to skip or pause bypasses it.
 Do not switch to a subagent or require manual coding by default.
 
-In pi this skill is invoked as `/skill:learn-build`. The `/learnbuild` commands
-(`learn`, `pause`, `resume`, `status`, `reset`) belong to the extension and do not
-exist yet; until they do, everything here happens through this skill and chat.
+In pi this skill is invoked as `/skill:learn-build`. The extension also provides
+the `/learnbuild` commands (`learn`, `status`, `gate on|off`, and more as they
+ship: `pause`, `resume`, `level`, `ship`, `reset`, `mode`, `dashboard`,
+`builder`); `/learnbuild learn` simply dispatches this skill. If the extension
+is not loaded, everything here still happens through this skill and chat.
 
 ## Tools
 
@@ -79,10 +81,17 @@ before acting.
 
 ## Ask, don't guess
 
-There is no question tool in this phase. Ask every question in chat text: state the
-question, list its options as a numbered list (`1.`, `2.`, `3.`, at most four), then
-end your turn and wait for the learner's explicit reply. Never pick an option for
-them, never continue on an assumed answer, and never re-ask what they already said.
+For confirmation and onboarding questions, use the `lb_question` tool when it
+is available in your tool set: one question per call, 2–4 short options with
+brief descriptions, and an optional header of at most 12 characters. For an
+Implementation checkpoint, pass `grants: "implement"` so the learner's approval
+is recorded. If `lb_question` is not available, ask in chat text instead:
+state the question, list its options as a numbered list (`1.`, `2.`, `3.`, at
+most four), then end your turn and wait for the learner's explicit reply.
+Never pick an option for them, never continue on an assumed answer, and never
+re-ask what they already said. If the tool returns a fallback instruction
+(no UI), follow it exactly: numbered text options, end of turn, explicit
+reply awaited.
 
 Numbered options are for confirmations (Design, Implementation) and onboarding
 choices only. Reasoning questions — how would you approach this, what would you try,
@@ -124,12 +133,14 @@ deletes notes.
 
 ## Scope of this phase
 
-This package ships the skill only. No dashboard, no flashcards or spaced-repetition
-deck, no gate, no autonomy dial, and no automatic restore yet — those come with the
-extension in later phases; don't promise them as available. If the learner asks for
-review cards, say they are coming and offer to record the concept in `progress.md`
-meanwhile. There are no external dependencies: no Context7, no Python, no MCP
-server, no remote service.
+When the extension is loaded, learning state restores automatically at session
+start and after compaction, and an optional mechanical gate (off by default,
+`/learnbuild gate on`) can block writes until an Implementation checkpoint is
+approved. A dashboard with flashcards and spaced repetition arrives in a later
+phase; until then, if the learner asks for review cards, say they are coming
+and offer to record the concept in `progress.md` meanwhile. There are no
+external dependencies: no Context7, no Python, no MCP server, no remote
+service.
 
 After setup, continue the learner's build task with the loop in
 [behavior.md](behavior.md). If no task was given, ask what they want to build or

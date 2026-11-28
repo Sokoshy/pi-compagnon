@@ -17,8 +17,9 @@ pi-learn-build/
 │   ├── index.ts            # point d'entrée : tools, events, commandes
 │   ├── state.ts            # discovery .vibe-wise/ + profile_is_active (port session_start.py, PUR, testé)
 │   ├── restore.ts          # construction du message de restauration (pointeurs uniquement)
-│   ├── question.ts         # lb_question : ui.select/custom (TUI) | dialog JSON (RPC) | texte (print/json)
+│   ├── question.ts         # lb_question : composant custom TUI | ui.select dialog JSON (RPC) | texte (print/json)
 │   ├── gate.ts             # pi.on("tool_call") → { block: true } + budget + exemptions + ship
+│   ├── config.ts           # ~/.learn-build/config.json : défauts, load tolérant, save atomique (PUR)
 │   ├── dial.ts             # niveaux 0-5, levels.json, shape-check (niveaux ≥ 3)
 │   ├── deck.ts             # port store.js SM-2 (~/.learn-build/deck.json) + concepts.json dérivé (PUR, testé)
 │   ├── server.ts           # dashboard HTTP in-process 127.0.0.1 (pattern pi-teach)

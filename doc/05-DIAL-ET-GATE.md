@@ -24,7 +24,7 @@ Règles :
 
 | Aspect | Spécification |
 |---|---|
-| Ce qui est bloqué | `edit`, `write`, et bash mutantes (`rm`, `mv`, `>`, `tee`, `sed -i`, `git commit|push|checkout`, npm install…), quand aucune approbation active |
+| Ce qui est bloqué | Tous les tools d'écriture : `write`, `edit`, `replace`, `replace_match`, `insert`, `copy`, `move`, `undo_last_change`, `powershell`, et bash mutantes (`rm`, `mv`, `cp`, `>`, `tee`, `sed -i`, `ln`, `git commit|push|checkout`, tar/unzip/gzip -d, npm/apt install, ssh, interprètes `-e`/`-i`, `$'…'`, wrappers `timeout`/`busybox`/`env`/`sh -c`…), quand aucune approbation active. Hard links (nlink > 1) non exemptés ; `source`/`.` toléré (pi prépend `source ~/.profile`) |
 | Ce qui passe toujours | `read`, `grep`, `find`, `ls`, bash lecture seule, tests, git status/diff/log |
 | Exemptions de chemins | `.vibe-wise/**` (notes), `~/.learn-build/**` (deck/config/concepts), fichiers du package |
 | Budget | Une approbation « Implement this step » = **10 mutations** max ; épuisé → re-bloqué, checkpoint suivant requis (le builder consomme son propre budget, pas celui du principal) |

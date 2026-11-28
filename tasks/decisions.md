@@ -47,3 +47,48 @@ rapport final si elles changent un comportement documenté.
 - **D9 — dates dans progress.md** : le test réel a montré le modèle inventer
   la date (2026-07-12 au lieu de 2026-11-28). Clarifié dans
   state-templates.md : date réelle via `date +%F`, jamais devinée.
+
+## Phase 1 (extension : question, state, restore, gate)
+
+- **D10 — placement de `/learnbuild reset`** : non assigné par le plan de
+  phases ; programmé en phase 2 (gestion d'état apprenant, comme pause/resume ;
+  le picker lb_question existe dès la phase 1).
+- **D11 — paramètre `grants?: "implement"` sur `lb_question`** : doc/02
+  spécifie {question, header?, options} ; le gate doit savoir qu'une
+  approbation d'implémentation a eu lieu. Ajout d'un champ optionnel : le
+  modèle déclare l'intention, mais l'approbation ne compte QUE si l'outil
+  s'exécute et que l'utilisateur répond (dialog réel). Sans ce champ, il
+  faudrait deviner au texte de la question (fragile). Audit SECURITY couvrira
+  ce mécanisme.
+- **D12 — « pending au moment où on pose »** : l'extension n'écrit PAS dans
+  progress.md (pas de doublon avec le skill) ; c'est le skill qui l'écrit
+  (vérifié en phase 0). L'extension ne fait que relire au restore.
+- **D13 — `extensions/config.ts`** : petit module pur (load/save
+  `~/.learn-build/config.json`, atomique, défauts, jamais de throw) — ajout à
+  l'arborescence doc/09 (réconcilié à la release). Partagé par gate/dial/mode.
+- **D14 — timeout dialogs RPC** : TUI = pas de timeout (humain présent) ;
+  RPC = timeout 15 min puis fallback texte ; print/json = fallback texte
+  immédiat (doc/02 « jamais de blocage infini sans UI »).
+
+## Phase 1 (vérification)
+
+- **D15 — `.sensible-vibes` non exempté du gate** : choix SECURITY (spec
+  doc/05 explicite `.vibe-wise/**` seulement ; élargir l'exemption =
+  élargir la zone de confiance). Conservateur : les notes legacy ne sont
+  modifiables sous gate ON qu'après checkpoint. Accepté.
+- **D16 — audit gate p1d → correctifs p1e** : 9 classes de contournement
+  (hard link, wrappers, $'…', écrivains inconnus, tar/awk/deno/gcc, ssh,
+  install multi-cibles, pkgDir vide, no-throw) corrigées ; régression
+  131/131 + 56/56 ; l'audit a aussi validé budget 10/11e deny, ship
+  re-arm, symlinks, fail-open.
+- **D17 — mécanique de test TUI** : `hc send` préfixe `<hc from="…">` →
+  les commandes slash ne dispatchent pas ; utiliser `hc keys` (avec
+  double-Enter quand l'autocomplete est ouvert). Découvert pendant les
+  tests TUI, pas un bug du package.
+- **D18 — `/learnbuild gate on|off` implémenté en phase 1** (doc/04 le
+  liste ; nécessaire pour les critères de test du gate).
+- Réconciliation doc↔code phase 1 : doc/09 (arborescence + config.ts,
+  précision TUI de question.ts), doc/05 (liste des tools bloqués =
+  réalité du gate), doc/02 (TUI custom d'abord). Divergences restantes
+  (deny reason EN vs exemple FR, `make test` FP, mention hard links)
+  traitées à la release.
