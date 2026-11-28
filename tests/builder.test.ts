@@ -1,0 +1,281 @@
+/**
+ * Builder adapter — pure helpers + inline level + run guards.
+ *
+ * `createBuilder` is only exercised in mode "inline" here: that path spawns
+ * NOTHING (level 3 is the main agent itself), so the suite stays hermetic —
+ * the hc/subagent spawns are covered by the orchestrator audit, not by unit
+ * tests (the task forbids executing the module's builders).
+ *
+ * Run: `node --test tests/builder.test.ts`
+ */
+
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { spawnSync } from "node:child_process";
+
+import {
+  BUILDER_TIMEOUT_MS,
+  KILL_GRACE_MS,
+  LB_BUILDER_PROMPT,
+  buildHcRunArgs,
+  buildSubagentArgs,
+  createBuilder,
+  detectHcAvailable,
+  extractAssistantText,
+  getPiInvocation,
+  hcTaskPrompt,
+  parseGitPorcelain,
+  resolveBuilderLevel,
+  tailText,
+} from "../extensions/builder.ts";
+import type { BuilderStep } from "../extensions/builder.ts";
+
+const STEP: BuilderStep = { text: "Implémente UNIQUEMENT cette étape : ajoute foo.ts", repo: "/tmp/proj" };
+const HOSTILE: BuilderStep = { text: "Implémente UNIQUEMENT cette étape : x ; rm -rf / #", repo: "/tmp/proj" };
+
+// ---------------------------------------------------------------------------
+// Level selection (vectors 1 & 2)
+// ---------------------------------------------------------------------------
+
+test("resolveBuilderLevel: auto = hc si dispo, sinon 2 — jamais d'échec sec", () => {
+  assert.equal(resolveBuilderLevel("auto", true), 1);
+  assert.equal(resolveBuilderLevel("auto", false), 2); // vecteur 1
+  assert.equal(resolveBuilderLevel("hc", true), 1);
+  assert.equal(resolveBuilderLevel("hc", false), 2); // vecteur 2
+  assert.equal(resolveBuilderLevel("subagent", true), 2);
+  assert.equal(resolveBuilderLevel("subagent", false), 2);
+  assert.equal(resolveBuilderLevel("inline", true), 3);
+  assert.equal(resolveBuilderLevel("inline", false), 3);
+});
+
+test("detectHcAvailable: probe ok → true ; erreur / status≠0 / throw → false", () => {
+  const okProbe = (() => ({ status: 0, error: undefined })) as unknown as typeof spawnSync;
+  const koProbe = (() => ({ status: 1, error: undefined })) as unknown as typeof spawnSync;
+  const errProbe = (() => {
+    throw new Error("ENOENT");
+  }) as unknown as typeof spawnSync;
+  const enoentProbe = (() => ({ status: null, error: new Error("ENOENT") })) as unknown as typeof spawnSync;
+  assert.equal(detectHcAvailable(okProbe), true);
+  assert.equal(detectHcAvailable(koProbe), false);
+  assert.equal(detectHcAvailable(errProbe), false);
+  assert.equal(detectHcAvailable(enoentProbe), false);
+});
+
+// ---------------------------------------------------------------------------
+// getPiInvocation — port exact de l'exemple pi (vecteur 3 : binaire Bun)
+// ---------------------------------------------------------------------------
+
+const ARGV_DESC = Object.getOwnPropertyDescriptor(process, "argv");
+const EXEC_DESC = Object.getOwnPropertyDescriptor(process, "execPath");
+const ORIG_ARGV1 = process.argv[1];
+const ORIG_EXECPATH = process.execPath;
+after(() => {
+  if (ARGV_DESC) Object.defineProperty(process, "argv", ARGV_DESC);
+  else if (ORIG_ARGV1 === undefined) delete (process as any).argv;
+  else process.argv[1] = ORIG_ARGV1;
+  if (EXEC_DESC) Object.defineProperty(process, "execPath", EXEC_DESC);
+  else Object.defineProperty(process, "execPath", { value: ORIG_EXECPATH, configurable: true, writable: true });
+});
+
+function withInvocation(argv1: string | undefined, execPath: string, fn: () => void): void {
+  const argv = [...process.argv];
+  argv[1] = argv1 as string;
+  Object.defineProperty(process, "argv", { value: argv, configurable: true, writable: true });
+  Object.defineProperty(process, "execPath", { value: execPath, configurable: true, writable: true });
+  try {
+    fn();
+  } finally {
+    Object.defineProperty(process, "argv", { value: [...process.argv.slice(0, 1), ORIG_ARGV1], configurable: true, writable: true });
+    Object.defineProperty(process, "execPath", { value: ORIG_EXECPATH, configurable: true, writable: true });
+  }
+}
+
+test("getPiInvocation: script réel → execPath + [script, ...args]", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lb-inv-"));
+  after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const script = path.join(tmp, "pi.js");
+  fs.writeFileSync(script, "// x\n");
+  withInvocation(script, "/usr/bin/node", () => {
+    assert.deepEqual(getPiInvocation(["--mode", "json"]), {
+      command: "/usr/bin/node",
+      args: [script, "--mode", "json"],
+    });
+  });
+});
+
+test("getPiInvocation: binaire compilé Bun POSIX (/$bunfs/root/…) → runtime générique → \"pi\"", () => {
+  withInvocation("/$bunfs/root/pi", "/usr/bin/node", () => {
+    assert.deepEqual(getPiInvocation(["-p"]), { command: "pi", args: ["-p"] });
+  });
+});
+
+test("getPiInvocation: binaire compilé Bun Windows (B:/~BUN/root/…) → \"pi\"", () => {
+  withInvocation("B:/~BUN/root/pi.exe", "/c/node.exe", () => {
+    assert.deepEqual(getPiInvocation(["-p"]), { command: "pi", args: ["-p"] });
+  });
+  withInvocation("c:\\~BUN\\root\\pi.exe", "/c/Node.EXE", () => {
+    assert.deepEqual(getPiInvocation([]), { command: "pi", args: [] });
+  });
+});
+
+test("getPiInvocation: execPath non générique (binaire pi embarqué) → execPath sans script", () => {
+  withInvocation(undefined, "/usr/local/bin/pi", () => {
+    assert.deepEqual(getPiInvocation(["--version"]), { command: "/usr/local/bin/pi", args: ["--version"] });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Construction des argv (vecteur 6 : injection → argument littéral)
+// ---------------------------------------------------------------------------
+
+test("hcTaskPrompt: step.text en tête + consignes de fin doc/07", () => {
+  const p = hcTaskPrompt(STEP);
+  assert.ok(p.startsWith(STEP.text));
+  assert.match(p, /résumé/);
+  assert.match(p, /hc send \$HC_TERMINAL_ID DONE/);
+});
+
+test("buildHcRunArgs: structure, labels herdr optionnels, `--` avant pi, step littéral", () => {
+  const args = buildHcRunArgs("lb-builder-3", HOSTILE, { space: "sp1", tab: "tb1" });
+  assert.deepEqual(args.slice(0, 5), ["run", "--bg", "--name", "lb-builder-3", "--cwd"]);
+  assert.equal(args[5], "/tmp/proj");
+  assert.deepEqual(args.slice(6, 10), ["--label", "herdr.space=sp1", "--label", "herdr.tab=tb1"]);
+  const dd = args.indexOf("--");
+  assert.ok(dd > 0, "`--` présent avant le programme");
+  assert.equal(args[dd + 1], "pi");
+  assert.equal(args[dd + 2], "-ne"); // le builder n'hérite jamais du gate (D26)
+  // Vecteur 6 : le texte hostile est UN seul élément argv, jamais éclaté ni shell-évalué.
+  assert.equal(args[dd + 3], hcTaskPrompt(HOSTILE));
+  assert.ok(args[dd + 3].includes("; rm -rf /"));
+  assert.ok(!args.some((a) => a === "sh" || a === "-c" || a === "bash"));
+  // Sans labels → pas de --label.
+  const noLabels = buildHcRunArgs("lb-builder-4", STEP);
+  assert.ok(!noLabels.includes("--label"));
+});
+
+test("buildSubagentArgs: ordre des flags doc/07, --model optionnel, Task: littéral en dernier", () => {
+  const withModel = buildSubagentArgs("/tmp/x/lb-builder.md", HOSTILE, "openai/gpt-x");
+  assert.deepEqual(withModel.slice(0, 9), [
+    "--mode",
+    "json",
+    "-p",
+    "--no-session",
+    "-ne",
+    "--append-system-prompt",
+    "/tmp/x/lb-builder.md",
+    "--tools",
+    "read,write,edit,bash,grep,find,codemode",
+  ]);
+  assert.deepEqual(withModel.slice(9, 11), ["--model", "openai/gpt-x"]);
+  const withProv = buildSubagentArgs("/tmp/x/lb-builder.md", STEP, "m1", "prov1");
+  assert.ok(withProv.includes("--provider") && withProv.includes("prov1")); // session provider inherited
+  assert.equal(withModel[withModel.length - 1], `Task: ${HOSTILE.text}`);
+  assert.ok(withModel[withModel.length - 1].includes("; rm -rf /")); // vecteur 6 : littéral
+  const noModel = buildSubagentArgs("/tmp/x/lb-builder.md", STEP);
+  assert.ok(!noModel.includes("--model"));
+  assert.equal(noModel[noModel.length - 1], `Task: ${STEP.text}`);
+});
+
+// ---------------------------------------------------------------------------
+// NDJSON (vecteur 9) + divers
+// ---------------------------------------------------------------------------
+
+test("extractAssistantText: message_end assistant → texte ; le reste → null sans crash", () => {
+  const line = JSON.stringify({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "résumé: 3 fichiers" }, { type: "text", text: "second" }] },
+  });
+  assert.equal(extractAssistantText(line), "résumé: 3 fichiers"); // premier bloc texte
+  assert.equal(extractAssistantText("pas du json {"), null); // vecteur 9
+  assert.equal(extractAssistantText(""), null);
+  assert.equal(extractAssistantText("   "), null);
+  assert.equal(extractAssistantText(JSON.stringify({ type: "tool_call", message: { role: "assistant" } })), null);
+  assert.equal(
+    extractAssistantText(JSON.stringify({ type: "message_end", message: { role: "user", content: [{ type: "text", text: "q" }] } })),
+    null,
+  );
+  assert.equal(
+    extractAssistantText(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "thinking", text: "t" }] } })),
+    null,
+  );
+  assert.equal(extractAssistantText(JSON.stringify([1, 2])), null);
+});
+
+test("parseGitPorcelain: statuts, renames, guillemets, dédoublonnage", () => {
+  const out = parseGitPorcelain(' M src/a.ts\n?? new.txt\nR  old.ts -> new.ts\n?? "file with space.txt"\n M src/a.ts\n');
+  assert.deepEqual(out, ["src/a.ts", "new.txt", "new.ts", "file with space.txt"]);
+  assert.deepEqual(parseGitPorcelain(""), []);
+});
+
+test("tailText: inchangé sous la limite, tronqué avec … sinon", () => {
+  assert.equal(tailText("abc", 10), "abc");
+  const long = "x".repeat(100);
+  const t = tailText(long, 10);
+  assert.ok(t.startsWith("…\n"));
+  assert.equal(t.length, 2 + 10);
+});
+
+test("constantes: timeout 15 min, grâce SIGKILL 5 s, prompt embarqué conforme doc/07", () => {
+  assert.equal(BUILDER_TIMEOUT_MS, 15 * 60 * 1000);
+  assert.equal(KILL_GRACE_MS, 5_000);
+  assert.match(LB_BUILDER_PROMPT, /UNIQUEMENT cette étape/);
+  assert.match(LB_BUILDER_PROMPT, /fichiers modifiés, décisions prises, tests \+ résultats/);
+  assert.match(LB_BUILDER_PROMPT, /N'engage aucune conversation pédagogique/);
+});
+
+// ---------------------------------------------------------------------------
+// createBuilder — mode inline UNIQUEMENT (aucun spawn réel dans les tests)
+// ---------------------------------------------------------------------------
+
+test("inline: activeLevel 3, run ok level 3, jamais de throw", async () => {
+  const h = createBuilder({ mode: () => "inline", sessionIndex: () => 7 });
+  assert.equal(h.activeLevel(), 3);
+  const r = await h.run(STEP);
+  assert.equal(r.ok, true);
+  assert.equal(r.level, 3);
+  assert.match(r.summary, /inline: the main agent implements the step itself/);
+  assert.deepEqual(r.changedFiles, []);
+  assert.equal(h.activeLevel(), 3);
+  h.cleanup();
+});
+
+test("vecteur 7: double run → ok:false « a builder is already running »", async () => {
+  const h = createBuilder({ mode: () => "inline", sessionIndex: () => 1 });
+  const p1 = h.run(STEP);
+  const p2 = h.run(STEP); // synchrone : le garde doit être posé avant le 1er await
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, false);
+  assert.match(r2.summary, /a builder is already running/);
+  // Après résolution, un nouveau run repasse.
+  const r3 = await h.run(STEP);
+  assert.equal(r3.ok, true);
+  h.cleanup();
+});
+
+test("vecteur 10: step.text vide → ok:false sans spawn ; vecteur 8: cleanup() double → no-op", async () => {
+  const h = createBuilder({ mode: () => "inline", sessionIndex: () => 1 });
+  const r = await h.run({ text: "   ", repo: "/tmp/proj" });
+  assert.equal(r.ok, false);
+  assert.match(r.summary, /step\.text is empty/);
+  const rNull = await h.run(null as unknown as BuilderStep);
+  assert.equal(rNull.ok, false);
+  h.cleanup();
+  h.cleanup(); // idempotent
+  assert.equal(h.activeLevel(), 3);
+});
+
+test("run() ne throw jamais, même avec des opts hostiles (mode qui throw → auto, step null)", async () => {
+  const h = createBuilder({
+    mode: () => {
+      throw new Error("boom");
+    },
+    sessionIndex: () => 1,
+  });
+  const r = await h.run(null as unknown as BuilderStep);
+  assert.equal(r.ok, false); // résolu, pas levé
+  h.cleanup();
+});

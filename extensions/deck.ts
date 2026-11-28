@@ -167,6 +167,8 @@ export interface Quiz {
   tags: string[];
   createdAt: number;
   attempts: QuizAttempt[];
+  /** Additive capture field: the quiz was presented in chat (capture.ts). */
+  seen?: boolean;
 }
 
 /** One walkthrough entry: what changed, where, and why (doc/06 §Live). */
@@ -201,6 +203,8 @@ export interface Lesson {
   /** Concepts named during the lesson (Design checkpoint coverage rule). */
   concepts: string[];
   notes: LessonNote[];
+  /** Additive capture field: when the learner approved this step (capture.ts). */
+  stepApprovedAt?: number;
 }
 
 /** One learning event, kept for the streak and the 14-day chart. */
@@ -438,6 +442,7 @@ function normalizeQuiz(raw: unknown): Quiz | null {
     tags: strList(raw.tags),
     createdAt: finite(raw.createdAt) ?? 0,
     attempts: records(raw.attempts).map(normalizeAttempt),
+    ...(raw.seen === true ? { seen: true } : {}),
   };
 }
 
@@ -471,6 +476,7 @@ function normalizeLesson(raw: unknown): Lesson | null {
     changes: records(raw.changes).map(normalizeChange),
     concepts: strList(raw.concepts),
     notes: records(raw.notes).map(normalizeNote),
+    ...(finite(raw.stepApprovedAt) != null ? { stepApprovedAt: finite(raw.stepApprovedAt) as number } : {}),
   };
 }
 

@@ -176,3 +176,14 @@ approval), the proposed approach,
 and the reply you are waiting for. Remove it when it resolves: record the outcome as
 chosen or implemented, label AI-proposed additions as the AI's, and put any reasoning
 evidence in its topic.
+
+## When the builder implements (extension sidecar)
+
+When an `lb_question` result says the approved step is delegated to the
+builder, do not write the step yourself — your gate stays armed on purpose
+(doc/07). While it runs, keep teaching in parallel: lesson items, notes,
+predict-first questions, flashcards. When the builder report arrives, run
+`git diff`, present the ✦ Implementation report (what/where/how/why + real
+test results) and ask the learner to validate — never the raw diff alone. If
+the builder failed, the step is back to pending: re-present the Implementation
+checkpoint.

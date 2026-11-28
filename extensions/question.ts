@@ -45,7 +45,15 @@ export interface LbQuestionDetails {
 	options: string[];
 	answer: string | null;
 	wasCustom?: boolean;
+	wasCustom?: boolean;
 	grantedImplement: boolean;
+	/** True when the approved step is delegated to the builder (doc/07). */
+	delegated?: boolean;
+}
+
+/** Hook deciding whether an approved implementation step is delegated (doc/07). */
+export interface QuestionToolOptions {
+	onApproval?: (question: string, label: string) => "delegate" | "grant";
 }
 
 interface LbQuestionOption {
@@ -149,12 +157,15 @@ function selectedResult(
 	options: LbQuestionOption[],
 	index: number,
 	grants: Grants | undefined,
+	delegated = false,
 ) {
 	const label = options[index].label;
-	return textResult(
-		`User selected: ${index + 1}. ${label}`,
-		detailsFor(question, header, options, label, false, grants === "implement"),
-	);
+	const text = delegated
+		? `User selected: ${index + 1}. ${label} — approved. The step is delegated to the builder: do NOT implement it yourself. Wait for the builder's implementation report, then present it (✦ Implementation report) with the diff and ask the learner to validate.`
+		: `User selected: ${index + 1}. ${label}`;
+	const details = detailsFor(question, header, options, label, false, grants === "implement");
+	if (delegated) details.delegated = true;
+	return textResult(text, details);
 }
 
 function writtenResult(
@@ -426,6 +437,7 @@ async function askInTui(
 	header: string | undefined,
 	options: LbQuestionOption[],
 	grants: Grants | undefined,
+	onApproval?: QuestionToolOptions["onApproval"],
 ) {
 	let choice: TuiChoice | undefined;
 	try {
@@ -446,7 +458,7 @@ async function askInTui(
 		if (picked === undefined) return cancelledResult(question, header, options);
 		const index = labels.indexOf(picked);
 		return index >= 0
-			? selectedResult(question, header, options, index, grants)
+			? selectedResult(question, header, options, index, grants, delegation(question, options[index].label, grants, onApproval))
 			: writtenResult(question, header, options, picked);
 	}
 
@@ -457,7 +469,7 @@ async function askInTui(
 
 	const index = choice.index - 1;
 	if (index >= 0 && index < options.length) {
-		return selectedResult(question, header, options, index, grants);
+		return selectedResult(question, header, options, index, grants, delegation(question, options[index].label, grants, onApproval));
 	}
 	return writtenResult(question, header, options, choice.answer);
 }
@@ -473,6 +485,7 @@ async function askInRpc(
 	header: string | undefined,
 	options: LbQuestionOption[],
 	grants: Grants | undefined,
+	onApproval?: QuestionToolOptions["onApproval"],
 ) {
 	const labels = options.map((option) => option.label);
 	const optionStrings = options.map((option) =>
@@ -497,16 +510,34 @@ async function askInRpc(
 	// Some clients echo the label without its description: accept both shapes.
 	let index = optionStrings.indexOf(picked);
 	if (index < 0) index = labels.indexOf(picked);
-	if (index >= 0) return selectedResult(question, header, options, index, grants);
+	if (index >= 0) return selectedResult(question, header, options, index, grants, delegation(question, options[index].label, grants, onApproval));
 
 	return writtenResult(question, header, options, picked);
+}
+
+/**
+ * An approved implementation step is delegated to the builder only when the
+ * orchestrator's hook says so (doc/07). No hook, no grants → normal approval.
+ */
+function delegation(
+	question: string,
+	label: string,
+	grants: Grants | undefined,
+	onApproval: QuestionToolOptions["onApproval"],
+): boolean {
+	if (grants !== "implement" || !onApproval) return false;
+	try {
+		return onApproval(question, label) === "delegate";
+	} catch {
+		return false; // the approval flow never breaks on a hook error
+	}
 }
 
 // ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
 
-export function registerQuestionTool(pi: ExtensionAPI): void {
+export function registerQuestionTool(pi: ExtensionAPI, opts: QuestionToolOptions = {}): void {
 	pi.registerTool({
 		name: "lb_question",
 		label: "Learn Build Question",
@@ -538,9 +569,9 @@ export function registerQuestionTool(pi: ExtensionAPI): void {
 				return headlessResult(question, header, options);
 			}
 			if (ctx.mode === "tui") {
-				return await askInTui(ctx, question, header, options, grants);
+				return await askInTui(ctx, question, header, options, grants, opts.onApproval);
 			}
-			return await askInRpc(ctx, signal, question, header, options, grants);
+			return await askInRpc(ctx, signal, question, header, options, grants, opts.onApproval);
 		},
 
 		renderCall(args, theme, _context) {

@@ -13,17 +13,25 @@
 
 ```sh
 hc run --bg --name lb-builder-<N> \
+```sh
+hc run --bg --name lb-builder-<N> \
   --label herdr.space=<sp> --label herdr.tab=<tb>   # optionnel, affichage pane Herdr
   --cwd <repo> \
-  pi "Implémente UNIQUEMENT cette étape approuvée : <étape>. Ne touche à rien
+  pi -ne --provider <session> --model <session> "Implémente UNIQUEMENT cette étape approuvée : <étape>. Ne touche à rien
       d'autre. Lance les tests. Termine par un résumé (fichiers, décisions,
-      tests/résultats) puis : hc send \$HC_TERMINAL_ID DONE"
+      tests/résultats)."
 ```
+- `-ne` : le builder ne charge JAMAIS l'extension (le gate ne peut pas le bloquer, pas de
+  récursion) ; provider+ modèle hérités de la session du teacher (pas le défaut de
+  l'agent dir). Lecture du résultat par l'extension : `hc wait` + `hc get --json` +
+  `hc read --json` (API CLI JSON, jamais d'écran) — pas de `hc send`.
 - `hc wait lb-builder-<N>` (jamais de sleep) → `git diff` côté agent principal → **rapport d'implémentation** → validation humaine.
 - Sans herdr-app : fonctionne en CLI (`hc wait`/`hc read`), invisible en pane.
 - Les labels `herdr.space`/`herdr.tab` ne sont **que** de l'affichage : aucun code hc ne les interprète comme de la logique ; ignorés silencieusement ailleurs. **Le cœur ne dépend jamais de herdr-app.**
-- Cleanup après validation : `hc kill lb-builder-<N>; hc rm lb-builder-<N>`.
-- Nommage `lb-builder-<N>` incrémente par session.
+- Cleanup : après CHAQUE run (kill+rm fire-and-forget) et au `session_shutdown` ; timeout global 15 min → kill + étape re-pending.
+- Nommage `lb-builder-<pid>-<N>` : le pid rend le nom unique par process (deux
+  sessions simultanées ne peuvent jamais kill+rm le terminal de l'autre, audit
+  V2) ; `<N>` incrémente par session.
 
 ## Niveau 2 — subagent pi bundlé (zéro dépendance externe)
 

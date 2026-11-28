@@ -26,7 +26,8 @@ pi-learn-build/
 │   ├── widget.ts           # setWidget TUI : progrès + cartes dues + URL (no-op hors TUI)
 │   ├── capture.ts          # turn_end → progress.md + deck + concepts.json (capture proactive)
 │   ├── builder.ts          # adaptateur : hc (labels herdr.* optionnels) → subagent spawn → inline
-│   └── lb-builder.md        # prompt système du builder (niveau subagent)
+│   ├── capture.ts          # turn_end → progress.md (Build log) + deck (mutations, quiz vus, validé) + concepts.json
+│   └── (prompt lb-builder embarqué en const dans builder.ts, pas de fichier runtime)
 ├── dashboard/
 │   └── dashboard.html      # page unique : Live / Review / Quiz / Lessons / Progress (port lwc)
 └── tests/
@@ -56,9 +57,11 @@ pi-learn-build/
 | `session_start` (startup/reload/new/resume/fork) | Restore du contexte (message invisible, sans tour) |
 | `session_before_compact` | customInstructions : préserver les pending ; « compacting is not approval » |
 | `session_compact` | Ré-injection du message de restauration |
-| `before_agent_start` | Injection `takeUnreported()` (réponses dashboard du run précédent) |
-| `turn_end` | Capture proactive : progress.md, deck, concepts.json, rafraîchit le widget |
+| `before_agent_start` | Injection `takeUnreported()` (réponses dashboard du run précédent, missed → 1 phrase) |
+| `turn_end` | Capture proactive : progress.md (Build log), deck (mutations, quiz vus, étape validée), concepts.json, widget |
+| `agent_settled` | Rappel cartes dues 1×/session (une ligne, jamais de quiz lancé) |
 | `tool_call` | Gate (deny writes/mutations sans approbation active) |
+| `tool_result` | lb_question approuvé → budget OU délégation au builder (doc/07) |
 | `session_shutdown` | Close du serveur dashboard, cleanup builders |
 
 ## Persistance

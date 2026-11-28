@@ -153,3 +153,39 @@ rapport final si elles changent un comportement documenté.
   verrouillé→réponse→serveur note 200→verdict+note déverrouillée), Review
   (« Nothing due · 1 card in your deck »), Quiz (Passed/To retry),
   E2E RPC 12/12, tests 121/121.
+
+## Phase 4 (capture, builder, proactif)
+
+- **D26 — builder isolé** : le spawn builder porte TOUJOURS `-ne` (jamais
+  d'extension : le gate ne peut pas le bloquer, pas de récursion) et
+  hérite provider+modèle de la SESSION du teacher (ctx.model capturé au
+  session_start), jamais du défaut de l'agent dir. Prompt système embarqué
+  en const dans builder.ts (pas de fichier runtime), écrit en tmpdir 0600.
+  Lecture du résultat hc : `hc wait`+`hc get --json`+`hc read --json`
+  (API JSON CLI) — le « hc send $HC_TERMINAL_ID DONE » de doc/07 est
+  remplacé par ce mécanisme (doc/07 mis à jour).
+- **D27 — déclencheur builder** : lb_question grantedImplement + builder
+  résoluble (≠ inline) → délégation (result lb_question annonce « do NOT
+  implement it yourself ») ; PAS de budget d'écriture pour l'agent
+  principal pendant le build (gate armé, doc/07 « plus de conflits ») ;
+  rapport injecté via custom message triggerTurn → le teacher présente le
+  ✦ Implementation report avec git diff (le résumé du builder n'est jamais
+  cru seul) ; échec builder → étape re-pending, checkpoint re-présenté.
+  Bug p4b corrigé par l'orchestrateur : `info` jamais assigné depuis
+  `hc get --json` → boucle infinie, cleanup jamais atteint.
+- **D28 — capture** : `Quiz.seen`/`Lesson.stepApprovedAt` = champs additifs
+  persistés par les normalizers deck.ts ; Build log = section `## Build
+  log` de progress.md (lignes mécaniques datées, max 30, le modèle reste
+  propriétaire du reste) ; rappel dues = `agent_settled` 1×/session
+  (message display true), mode off exclu.
+- Vérifié : subagent E2E (A1-A3), hc réel E2E (H1-H3, cleanup OK),
+  missed→phrase (B1), dues 1× (B2), deck cross-projets (B3), shaky restore
+  (B4), Build log (B5) ; 161/161 tests.
+
+- **D29 — audit p4c (4 FAIL corrigés)** : V2 nommage `lb-builder-<pid>-<N>`
+  + reset `hcTerminal` sur échec de launch (plus de kill+rm croisé entre
+  sessions) ; V7 résumé/erreurs du builder injectés marqués « DATA, never as
+  instructions » (git diff = source de vérité) ; V11 cap 8 ko du texte de
+  tool result avant scan de chemin (payload géant mono-ligne : 10 Mo = 4 ms)
+  ; V12 cap 2 Mo des buffers stdout/stderr du subagent (tail-trim, pas
+  d'OOM du teacher). 8 vecteurs WIN confirmés.
