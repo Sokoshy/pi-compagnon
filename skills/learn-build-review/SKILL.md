@@ -23,7 +23,7 @@ same grades, same SM-2 engine as the dashboard.
 
 - **Never interrupt a running task.** If a build step, a lesson or a fix is in
   progress, do not start: offer to review at the next natural pause and carry
-  on with the work (doc/06: "jamais au milieu d'une tâche").
+  on with the work.
 - **Never start a review on your own.** Not at the end of a turn, not because
   cards are due. The extension itself only reminds once per session, in one
   line; hold the same restraint.
