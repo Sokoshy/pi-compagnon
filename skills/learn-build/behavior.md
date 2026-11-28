@@ -198,7 +198,7 @@ evidence in its topic.
 
 When an `lb_question` result says the approved step is delegated to the
 builder, do not write the step yourself — your gate stays armed on purpose
-(doc/07). While it runs, keep teaching in parallel: lesson items, notes,
+. While it runs, keep teaching in parallel: lesson items, notes,
 predict-first questions, flashcards. When the builder report arrives, run
 `git diff`, present the ✦ Implementation report (what/where/how/why + real
 test results) and ask the learner to validate — never the raw diff alone. If
