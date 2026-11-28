@@ -13,6 +13,8 @@ pi-learn-build/
 │   ├── learn-build/                  # SKILL.md + behavior.md + onboarding.md + state-templates.md
 │   │                                 #   (port vibe-wise, outils pi, lb_question)
 │   └── learn-build-review/SKILL.md   # review SM-2 en chat (mode inline)
+├── reference/
+│   └── domain-lexicon.md  # traduction dev→domaine (Domain ≠ software) : mots, checkpoints, deck
 ├── extensions/
 │   ├── index.ts            # point d'entrée : tools, events, commandes
 │   ├── state.ts            # discovery .vibe-wise/ + profile_is_active (port session_start.py, PUR, testé)

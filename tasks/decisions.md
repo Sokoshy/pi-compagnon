@@ -189,3 +189,16 @@ rapport final si elles changent un comportement documenté.
   tool result avant scan de chemin (payload géant mono-ligne : 10 Mo = 4 ms)
   ; V12 cap 2 Mo des buffers stdout/stderr du subagent (tail-trim, pas
   d'OOM du teacher). 8 vecteurs WIN confirmés.
+
+## Phase 5 (hors-dev)
+
+- **D30 — phase 5 vérifiée en session réelle** : lexicon lu automatiquement
+  quand Domain ≠ software (restore → SKILL.md → reference/) ; onboarding et
+  checkpoints formulés en vocabulaire de fiction (« where the novella
+  starts », « how Act 1 actually works — yours to decide ») ; cartes SM-2
+  100 % craft (fin d'acte, premise en 3 parties, jobs d'un acte
+  d'ouverture) ; le seul mot technique (« Git ») apparaît dans une note
+  d'outiling — autorisé par le lexicon (tooling only). Gate vérifié sur
+  artefact non-code : deny .md sans approbation → ship → écriture autorisée
+  (même chemin mécanique que le code). domain-map.md créé seulement si
+  Domain ≠ software (template state-templates.md).

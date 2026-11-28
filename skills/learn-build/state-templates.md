@@ -1,6 +1,7 @@
 # Local state templates
 
-Create only these three files in the chosen project's `.vibe-wise/`, or its existing
+Create only these three files — plus `domain-map.md`, and only for a
+non-software `Domain` — in the chosen project's `.vibe-wise/`, or its existing
 legacy `.sensible-vibes/` when resuming. Use the directory selected by SKILL.md.
 Replace bracketed values with actual evidence or "Not specified." Keep the two
 status lines unformatted and near the top; the restore step reads them.
@@ -29,6 +30,7 @@ Primary: [answer]
 Capability goal: [optional answer]
 
 ## Preferences
+Domain: software development
 Checkpoint frequency: Normal
 Question style: Open-ended
 Implementation style: AI writes code
@@ -52,6 +54,15 @@ Keep the profile a compact snapshot of the current state: update entries in plac
 consolidate repeats, and never append a history. Understanding that belongs to a
 learning event goes in `progress.md`, not here. Moving a concept into Strong
 Concepts or Developing Concepts must follow demonstrated evidence, not self-report.
+
+`Domain` names what the learner is building in: `software development` by default,
+or their own words for it (`fiction writing`, `music`, a board game). Keep it with
+the preferences, update it in place when they change what they are building, and
+read a missing line as `software development` so older notes need no rewrite. When
+it is not software development, read the package's `reference/domain-lexicon.md`
+before the next checkpoint and speak in the domain's terms: SKILL.md says where
+that file is, and what changes — the vocabulary, not the checkpoint names, the
+tool, the gate or the validation loop.
 
 ## progress.md
 
@@ -130,3 +141,38 @@ Update the map at milestones (a System check, a confirmed design, a completed
 implementation) and whenever the learner's model changes. Mark anything not
 verified in the repository as `?` instead of guessing. Keep proposed, chosen, and
 implemented state distinguishable, and never silently promote one to another.
+
+## domain-map.md
+
+Create this file only when the profile's `Domain` is not `software development`.
+It records the analogies this learner actually uses, so a later session does not
+re-derive them or invent a different metaphor. Before the first pair is taught,
+the file is the `# Domain Map` header alone — never placeholder pairs.
+
+```markdown
+# Domain Map
+
+## <domain concept> ↔ <engineering idea>
+[1–3 lines: what it is in the domain, the engineering idea it carries, the
+learner's own example, and where the analogy stops holding.]
+
+## <domain concept> ↔ <engineering idea>
+[...]
+```
+
+Keep the heading shape `## <domain concept> ↔ <engineering idea>` exactly — the
+domain term first, one arrow, the engineering idea second — so pairs stay
+greppable. One to three lines per pair; update in place and consolidate repeats
+like project-map.md, never appending history or listing the same pair twice under
+different names.
+
+Record a pair only after you taught the idea on the learner's real artifact and
+they used it. Never pre-fill analogies you might use later, never present your own
+analogy as the learner's model, and drop a rejected one instead of keeping it as
+an alternative. When the artifact changes, revise the pairs in place; when `Domain`
+returns to software development the map is no longer used — say so, and remove it
+if the learner agrees.
+
+The reset flow replaces `profile.md`, `progress.md` and `project-map.md` only, so a
+`domain-map.md` that survives a reset is stale evidence: re-derive it from the new
+profile before trusting a pair in it.

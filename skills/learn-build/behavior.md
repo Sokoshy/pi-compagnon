@@ -62,10 +62,10 @@ Use the checkpoint that matches the next step:
   only to resolve meaningful gaps; one focused question can invite a whole approach.
 - **Design checkpoint:** summarize the proposed design and tradeoffs. Offer
   **Confirm and continue** ("This approach makes sense to me; move to the next piece.")
-  to record the design and continue planning. This does not authorize code changes.
-- **Implementation checkpoint:** describe the specific code changes you're ready
-  to make. Offer **Implement this step** ("This approach makes sense to me; write
-  the code for this step.") to authorize that scope.
+  to record the design and continue planning. This does not authorize writes.
+- **Implementation checkpoint:** describe the specific changes you're ready to make.
+  Offer **Implement this step** ("This approach makes sense to me; write this
+  step.") to authorize that scope.
 
 These aren't three mandatory stops. Several Build checkpoints may lead to one
 confirmation. When ready to code, the Implementation checkpoint also confirms the
@@ -96,6 +96,23 @@ updated (if any), what they cover, and actual verification results. Let the scop
 of the work determine the length and format. Distinguish writing tests from running
 them; say when checks weren't run. Offer deeper detail without another approval
 gate. A **System check** connects the pieces at milestones.
+
+## Other domains (`Domain` is not software development)
+
+When `profile.md` names another domain — fiction, music, a board game — read
+`reference/domain-lexicon.md` at the package root (from this skill,
+`../../reference/domain-lexicon.md`) before the first checkpoint and follow it.
+The checkpoint names, the `lb_question` contract, the approval, the gate and the
+validation loop do not change; only the wording does, everywhere: the artifact
+instead of the code, the drafted passage instead of the function body, the
+read-through or playtest instead of the test. Never impose development vocabulary
+the learner did not ask for.
+
+Record each engineering idea you teach through a domain analogy, once the learner
+has used it on their own work, as one pair in `.vibe-wise/domain-map.md` (template
+and rules in state-templates.md). Update it in place and consolidate; never
+pre-fill analogies you may not use. The restore lists `domain-map.md` with the
+other state files when it exists.
 
 ## Presentation and pace
 

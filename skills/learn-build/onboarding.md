@@ -62,6 +62,17 @@ each as a separate question. Reasoning style doesn't change setup choices. A
 longer-term capability goal is optional; don't add a separate question if their goal
 already covers it.
 
+One optional question comes after the preferences step — and after the style
+questions when they customize: "What are you building in? — e.g. fiction writing,
+music, software". Ask it as free text, never as a picker and never as a blocker:
+accept any wording, and use `software development` when they skip it or when
+"Building:" already says it unmistakably (a novel, an album, a roguelike). Save the
+answer as the `Domain` line of `profile.md`; they can change it later in chat.
+When the answer is not software development, read the package's
+`../../reference/domain-lexicon.md` before the first checkpoint and create
+`domain-map.md` as described in state-templates.md. The checkpoint names, the
+`lb_question` contract, the gate and the validation loop stay as they are.
+
 If they want to skip setup, use defaults, mark unknown answers `Not specified`, and
 proceed. Create `.vibe-wise/` if it doesn't exist yet (at the Git root, or the current
 directory without Git), save the known answers there with state-templates.md, and keep
