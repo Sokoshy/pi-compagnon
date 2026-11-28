@@ -1,150 +1,174 @@
 # pi-compagnon
 
-> **You build. AI writes.** — Apprends le développement en construisant une vraie app.
-> L'IA écrit le code ; toi tu conçois, tu décides et tu valides. Jamais l'inverse.
+> **You build. AI writes.** — Learn development by building a real app.
+> The AI writes the code; you design, decide and validate. Never the other way around.
 
-> **Statut : v0.1 implémentée** — toutes les phases livrées (skill, extension, dashboard, builder,
-> domaines hors-dev), 174 tests verts, E2E réels. Documentation : [`doc/`](doc/) ·
-> Phases : [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md)
+> **Status: v0.1 shipped** — all phases delivered (skill, extension, dashboard, builder, non-software
+> domains), 178 tests green, real E2E. Docs: [`doc/`](doc/) (French) ·
+> [README en français](README.fr.md)
+
 ---
 
-## Pourquoi
+## Why
 
-Remplace `pi-horka-mentor` dont les limites étaient : dépendance dure à Context7, quiz qui interrompent le LLM (au lieu d'une notification), pas de dashboard de progrès, un mode où c'est l'humain qui code, pas de mémoire de ce qui a été vu/validé, pas proactif.
+`pi-compagnon` teaches **in both directions**: you learn to design (the AI asks for *your* approach
+before every decision), and you understand the code it writes (lessons + diff walkthrough). The
+build is never slowed down by learning: learning lives **in parallel**, in the dashboard — never
+as an interruption.
 
-`pi-compagnon` apprend **dans les deux sens** : tu apprends à concevoir (l'IA te demande *ton* approche avant chaque décision), et tu comprends le code qu'elle écrit (leçons + walkthrough du diff). Le build n'est jamais ralenti par l'apprentissage : l'apprentissage vit **en parallèle**, dans le dashboard.
+What it replaces and improves on: no hard doc-lookup dependency, no quizzes interrupting the LLM
+(a notification instead), a real progress dashboard, memory of what you saw/validated/missed, and
+proactive capture — you never have to trigger anything.
 
-## Ce que ça fait
+## What it does
 
-- **Checkpoints** (issus de vibe-wise) : Build (ton approche d'abord) → Design (tu confirmes) → Implementation (tu autorises) → rapport d'implémentation (tu valides).
-- **Builder à 3 niveaux** : terminal `hc` (défaut), subagent pi bundlé (fallback), agent principal (dernier recours). Même contrat : étape validée → code → diff → validation.
-- **Dial d'autonomie 0–5** (issu de socratiskill) : défaut **1** = « l'IA build, je valide » ; jusqu'à **5** = « je code tout ».
-- **Gate mécanique optionnel** (issu de socratiskill) : bloque les edits tant qu'un checkpoint n'est pas validé. Échappatoire : `ship`.
-- **Dashboard web local** (issu de learn-with-claude) : leçons, quiz, flashcards SM-2, progrès — sur `http://127.0.0.1:4747`. La session **n'attend jamais** une réponse de quiz.
-- **Deck SM-2 global** cross-projets (`~/.compagnon/deck.json`) + niveaux de concepts dérivés (`concepts.json`).
-- **Proactif** : capture tout seul ce que tu as vu/validé/raté (hook `turn_end`) — jamais besoin de le déclencher.
-- **Portable** : marche partout où `pi --mode rpc` marche (T3 Code, Paseo, PandaCode, MonoCode…) et dans tous les modes pi (TUI, print, json, rpc). herdr-app/hc = confort uniquement, jamais une dépendance.
+- **Checkpoints** (from vibe-wise): Build (your approach first) → Design (you confirm) →
+  Implementation (you authorize) → implementation report (you validate).
+- **3-level builder**: `hc` terminal (default), bundled pi subagent (fallback), main agent (last
+  resort). Same contract: approved step → code → diff → validation.
+- **Autonomy dial 0–5** (from socratiskill): default **1** = "AI builds, I validate"; up to
+  **5** = "I write all the code".
+- **Optional mechanical gate** (from socratiskill): blocks edits until a checkpoint is approved.
+  Escape hatch: `ship`.
+- **Local web dashboard** (from learn-with-claude): lessons, quizzes, SM-2 flashcards, progress —
+  on `http://127.0.0.1:4747`. The session **never waits** for a quiz answer.
+- **Global SM-2 deck** across projects (`~/.compagnon/deck.json`) + derived concept levels
+  (`concepts.json`). Wrong answers come back in 10 minutes.
+- **Proactive**: captures what you saw/validated/missed on its own (`turn_end` hook).
+- **Portable**: works everywhere `pi --mode rpc` works (T3 Code, Paseo, PandaCode, MonoCode…)
+  and in every pi mode (TUI, print, json, rpc). herdr-app/hc = comfort only, never a dependency.
 
-**Hors-dev aussi** : le champ `Domain` de `profile.md` (défaut `software development`) active le
-[lexique de domaine](reference/domain-lexicon.md) — écrire une nouvelle, composer, designer un jeu
-de société : mêmes checkpoints, mêmes cartes SM-2, dans TES mots, jamais du vocabulaire dev imposé.
+**Not only software**: the `Domain` field of `profile.md` (default `software development`) activates
+the [domain lexicon](reference/domain-lexicon.md) — write a novel, compose music, design a board
+game: same checkpoints, same SM-2 cards, in YOUR words, never imposed dev vocabulary.
 
-## Installation
+## Install
 
 ```bash
-# Développement (local) :
-pi install ~/Documents/Projects/Pi/Plugins/pi-compagnon
-
-# Publication (plus tard) :
 pi install git:github.com/Sokoshy/pi-compagnon
 ```
 
-Aucune dépendance externe requise (pas de Python, pas de Context7, pas de MCP). Le lookup de docs est optionnel.
+No external dependency required (no Python, no Context7, no MCP). Doc lookup is optional.
 
-## Démarrage rapide
+## Quick start
 
 ```text
 /compagnon learn
-> Ajoute un système de login à mon app
+> Add a login system to my app
 ```
 
-La première fois : onboarding (une question à la fois). Ensuite l'IA demande **ton** approche avant de proposer quoi que ce soit. Chaque session est restaurée automatiquement (pas de ré-onboarding).
+First time: onboarding (one question at a time). Then the AI asks for **your** approach before
+proposing anything. Every session is restored automatically (no re-onboarding).
 
-## Comment marche une session
+## How a session runs
 
-1. **Onboarding** (1× par projet) → état dans `.compagnon/`
-2. **✦ Build checkpoint** → l'IA demande ton approche et attend
+1. **Onboarding** (once per project) → state in `.compagnon/`
+2. **✦ Build checkpoint** → the AI asks for your approach and waits
 3. **✦ Design checkpoint** → design + trade-offs → `Confirm and continue` / `Discuss`
-4. **✦ Implementation checkpoint** → `Implement this step` → **le builder écrit le code**
-5. **Rapport d'implémentation** → quoi/pourquoi/tests → tu valides
-6. **En parallèle, jamais bloquant** : leçons + flashcards dans le dashboard, capture proactive, quiz en attente dans le widget TUI (jamais une interruption du LLM)
+4. **✦ Implementation checkpoint** → `Implement this step` → **the builder writes the code**
+5. **Implementation report** → what/why/tests → you validate
+6. **In parallel, never blocking**: lessons + flashcards in the dashboard, proactive capture,
+   pending quizzes in the TUI widget (never an interruption)
 
-Détail complet : [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
+Full detail: [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 
-## Commandes
+## Commands
 
-| Commande | Effet |
+| Command | Effect |
 |---|---|
-| `/compagnon learn [sujet]` | Active/reprend le mode apprentissage (onboarding si besoin) |
-| `/compagnon pause` | Pause (`Learning mode: paused`, plus de checkpoints) |
-| `/compagnon resume` | Reprend |
-| `/compagnon status` | Niveau, gate, mode, cartes dues, leçon en cours, URL dashboard |
-| `/compagnon reset` | Reset des notes (preview → confirmation → backup) |
-| `/compagnon level <0-5>` | Règle le dial d'autonomie (voir table ci-dessous) |
-| `/compagnon ship [min] <raison>` | Désarme le gate N minutes (défaut 10), jamais questionné |
-| `/compagnon gate on\|off` | Gate mécanique sur les edits (défaut : off) |
-| `/compagnon mode sidecar\|inline\|light\|off` | Où vit l'apprentissage (défaut : sidecar = dashboard) |
-| `/compagnon dashboard` | Affiche l'URL (+ auto-open navigateur) |
-| `/compagnon builder auto\|hc\|subagent` | Force l'adaptateur builder (défaut : auto = hc si dispo, sinon subagent) |
-| `/skill:compagnon` | Invocation directe du skill (sans la commande extension) |
+| `/compagnon learn [topic]` | Activate/resume learning mode (onboarding if needed) |
+| `/compagnon pause` | Pause (`Learning mode: paused`, no more checkpoints) |
+| `/compagnon resume` | Resume |
+| `/compagnon status` | Level, gate, mode, due cards, live lesson, dashboard URL |
+| `/compagnon reset` | Reset notes (preview → confirmation → backup) |
+| `/compagnon level <0-5>` | Set the autonomy dial (see table below) |
+| `/compagnon ship [min] <reason>` | Disarm the gate for N minutes (default 10), never questioned |
+| `/compagnon gate on\|off` | Mechanical gate on edits (default: off) |
+| `/compagnon mode sidecar\|inline\|light\|off` | Where learning lives (default: sidecar = dashboard) |
+| `/compagnon dashboard` | Show the URL (+ auto-open browser) |
+| `/compagnon builder auto\|hc\|subagent` | Force the builder adapter (default: auto = hc if available) |
+| `/skill:compagnon` | Direct skill invocation (without the extension command) |
 
-## Le dial (niveaux d'autonomie)
+## The dial (autonomy levels)
 
-| Niveau | Qui écrit | |
+| Level | Who writes | |
 |---|---|---|
-| 0 | — | Mode apprentissage désactivé |
-| **1** | **L'IA écrit tout, tu valides** | **Défaut** |
-| 2 | L'IA écrit tout, + quelques trous marqués `À COMPLÉTER` pour toi | |
-| 3 | L'IA écrit squelettes/signatures, **tu remplis les corps** | |
-| 4 | Tu écris presque tout, l'IA fournit hints et exemples courts | |
-| 5 | Tu écris tout, l'IA ne code rien | Philosophie « chiron » |
+| 0 | — | Learning mode disabled |
+| **1** | **AI writes everything, you validate** | **Default** |
+| 2 | AI writes everything + a few holes marked `TO COMPLETE` for you | |
+| 3 | AI writes skeletons/signatures, **you fill the bodies** | |
+| 4 | You write almost everything, AI gives hints and short examples | |
+| 5 | You write everything, AI writes nothing | "Chiron" philosophy |
 
-## Le builder (3 niveaux, même contrat : étape validée → code → diff → tu valides)
+## The builder (3 levels, same contract: approved step → code → diff → you validate)
 
-| Niveau | Quand | Comment |
+| Level | When | How |
 |---|---|---|
-| 1. **Terminal hc** | `hc` dispo | `hc run --bg --name compagnon-builder-<pid>-N pi -ne "<étape>"` → `hc wait` + `hc read --json` → `git diff` → validation. Pane Herdr si Herdr tourne, sinon CLI. |
-| 2. **Subagent pi bundlé** | hc indispo | Spawn interne `pi --mode json -p --no-session -ne --append-system-prompt <compagnon-builder>` → process pi isolé → diff → validation. |
-| 3. **Agent principal** | Aucun spawn possible | Il code inline (équivalent au niveau 1 du dial). |
+| 1. **hc terminal** | `hc` available | `hc run --bg --name compagnon-builder-<pid>-N pi -ne "<step>"` → `hc wait` + `hc read --json` → `git diff` → validation. Herdr pane if Herdr runs, CLI otherwise. |
+| 2. **Bundled pi subagent** | hc unavailable | Internal spawn `pi --mode json -p --no-session -ne --append-system-prompt <compagnon-builder>` → isolated pi process → diff → validation. |
+| 3. **Main agent** | No spawn possible | Codes inline (equivalent to dial level 1). |
 
 ## Dashboard
 
-`http://127.0.0.1:4747` (balayage de ports si occupé), servi par l'extension, bind loopback uniquement.
-Onglets : **Live** (leçon en cours) · **Review** (cartes dues) · **Quiz** · **Lessons** · **Progress** (streak, topics weakest-first, force mémoire).
-Auto-open 1×/session (`dashboard.autoOpen`, défaut true) + lien permanent dans le widget TUI. Réponses du dashboard : notées côté serveur, rapportées au tour suivant en une ligne (« Missed: … → clarifie en UNE phrase »). **La session n'attend jamais une réponse de quiz.**
+`http://127.0.0.1:4747` (port scan if busy), served by the extension, loopback-only bind.
+Tabs: **Live** (current lesson) · **Review** (due cards) · **Quiz** · **Lessons** · **Progress**
+(streak, weakest-first topics, memory strength). Auto-opens once per session
+(`dashboard.autoOpen`, default true) + permanent link in the TUI widget. Dashboard answers are
+graded server-side and reported to the next turn in one line ("Missed: … → clarify in ONE
+phrase"). **The session never waits for a quiz answer.**
 
-## État & mémoire
+## State & memory
 
-| Où | Quoi |
+| Where | What |
 |---|---|
-| `<projet>/.compagnon/` | `profile.md`, `progress.md` (décisions + pending), `project-map.md`, `backups/` |
-| `~/.compagnon/` | `deck.json` (deck SM-2 **global** cross-projets), `concepts.json` (niveaux dérivés), `config.json` |
+| `<project>/.compagnon/` | `profile.md`, `progress.md` (decisions + pending), `project-map.md`, `backups/` |
+| `~/.compagnon/` | `deck.json` (**global** SM-2 deck across projects), `concepts.json` (derived levels), `config.json` |
 
-## Portabilité
+## Portability
 
-Cible : **« marche partout où `pi --mode rpc` marche »** — T3 Code, Paseo, PandaCode et MonoCode ont pi en provider natif (RPC). Le dashboard web = surface universelle (n'importe quel navigateur). En mode sans UI : dialogs via protocole JSON (RPC) ou questions texte avec options numérotées (print/json). Jamais de parsing d'écran, jamais de blocage sans UI. Détail : [`doc/08-PORTABILITE.md`](doc/08-PORTABILITE.md)
+Target: **"works everywhere `pi --mode rpc` works"** — T3 Code, Paseo, PandaCode and MonoCode have
+pi as a native provider (RPC). The web dashboard = universal surface (any browser). In UI-less
+modes: dialogs via JSON protocol (RPC) or text questions with numbered options (print/json).
+Never any screen parsing, never a hard block without UI. Detail: [`doc/08-PORTABILITE.md`](doc/08-PORTABILITE.md)
 
 ## Configuration (`~/.compagnon/config.json`)
 
 ```jsonc
 {
   "level": 1,               // dial 0-5
-  "gate": "off",             // "on" | "off"
-  "mode": "sidecar",         // sidecar | inline | light | off
-  "builder": "auto",         // auto | hc | subagent
+  "gate": "off",            // "on" | "off"
+  "mode": "sidecar",        // sidecar | inline | light | off
+  "builder": "auto",        // auto | hc | subagent
   "dashboard": { "autoOpen": true, "port": 4747 }
 }
 ```
 
 ## Documentation
 
-| Fichier | Contenu |
+| File | Contents |
 |---|---|
-| [`doc/00-VISION.md`](doc/00-VISION.md) | Problème, objectifs, non-objectifs, principes |
-| [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md) | Déroulé A→Z d'une session, exemples de dialogue |
-| [`doc/02-CHECKPOINTS.md`](doc/02-CHECKPOINTS.md) | Spécification des checkpoints + tool `compagnon_question` |
+| [`doc/00-VISION.md`](doc/00-VISION.md) | Problem, goals, non-goals, principles |
+| [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md) | A→Z session walkthrough, dialogue examples |
+| [`doc/02-CHECKPOINTS.md`](doc/02-CHECKPOINTS.md) | Checkpoint spec + `compagnon_question` tool |
 | [`doc/03-ETAT-APPRENANT.md`](doc/03-ETAT-APPRENANT.md) | `.compagnon/`, discovery, restore, reset, onboarding |
-| [`doc/04-COMMANDES.md`](doc/04-COMMANDES.md) | Référence complète des commandes |
-| [`doc/05-DIAL-ET-GATE.md`](doc/05-DIAL-ET-GATE.md) | Niveaux 0–5, gate, exemptions, budget, `ship` |
-| [`doc/06-DASHBOARD-ET-SM2.md`](doc/06-DASHBOARD-ET-SM2.md) | Serveur, onglets, SM-2, deck, `concepts.json` |
-| [`doc/07-BUILDER.md`](doc/07-BUILDER.md) | Les 3 niveaux du builder, contrats, cleanup |
-| [`doc/08-PORTABILITE.md`](doc/08-PORTABILITE.md) | Modes pi, matrice capacités, orchestrateurs, règles |
-| [`doc/09-ARCHITECTURE.md`](doc/09-ARCHITECTURE.md) | Arborescence, fichiers, tools, events, tests |
-| [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md) | Phases 0→5, critères d'acceptation, réconciliation doc↔code |
-| [`doc/11-SOURCES-ET-CREDITS.md`](doc/11-SOURCES-ET-CREDITS.md) | Sources du mix, licences, rejetés et pourquoi |
+| [`doc/04-COMMANDES.md`](doc/04-COMMANDES.md) | Full command reference |
+| [`doc/05-DIAL-ET-GATE.md`](doc/05-DIAL-ET-GATE.md) | Levels 0–5, gate, exemptions, budget, `ship` |
+| [`doc/06-DASHBOARD-ET-SM2.md`](doc/06-DASHBOARD-ET-SM2.md) | Server, tabs, SM-2, deck, `concepts.json` |
+| [`doc/07-BUILDER.md`](doc/07-BUILDER.md) | The 3 builder levels, contracts, cleanup |
+| [`doc/08-PORTABILITE.md`](doc/08-PORTABILITE.md) | pi modes, capability matrix, orchestrators, rules |
+| [`doc/09-ARCHITECTURE.md`](doc/09-ARCHITECTURE.md) | Tree, files, tools, events, tests |
+| [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md) | Phases 0→5, acceptance criteria, doc↔code reconciliation |
+| [`doc/11-SOURCES-ET-CREDITS.md`](doc/11-SOURCES-ET-CREDITS.md) | Mix sources, licenses, rejected ones and why |
 
-## Crédits & licences
+*(The `doc/` folder is written in French — the code of record.)*
 
-Mix de trois projets MIT, adaptés pour pi : **[vibe-wise](https://github.com/nykooi1/vibe-wise)** (checkpoints, pédagogie, état) · **[socratiskill](https://github.com/VicBa2000/socratiskill)** (dial, gate) · **[learn-with-claude](https://github.com/babakhalid/learn-with-claude)** (dashboard, SM-2, apprentissage parallèle). Patterns : [pi-teach](https://github.com/joshrnoll/pi-teach) (serveur web in-process), exemple `subagent` de pi (spawn). Voir [`doc/11-SOURCES-ET-CREDITS.md`](doc/11-SOURCES-ET-CREDITS.md).
+## Credits & licenses
 
-License : MIT (notices des sources conservées).
+A mix of three MIT projects, adapted for pi: **[vibe-wise](https://github.com/nykooi1/vibe-wise)**
+(checkpoints, pedagogy, state) · **[socratiskill](https://github.com/VicBa2000/socratiskill)**
+(dial, gate) · **[learn-with-claude](https://github.com/babakhalid/learn-with-claude)** (dashboard,
+SM-2, parallel learning). Patterns: [pi-teach](https://github.com/joshrnoll/pi-teach) (in-process
+web server), pi's `subagent` example (spawn). See
+[`doc/11-SOURCES-ET-CREDITS.md`](doc/11-SOURCES-ET-CREDITS.md).
+
+License: MIT (source notices preserved).
