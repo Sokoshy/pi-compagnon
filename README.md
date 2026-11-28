@@ -1,0 +1,147 @@
+# pi-learn-build
+
+> **You build. AI writes.** — Apprends le développement en construisant une vraie app.
+> L'IA écrit le code ; toi tu conçois, tu décides et tu valides. Jamais l'inverse.
+
+**⚠️ Statut : spécification v0.1 — le package n'est PAS encore implémenté.**
+Ce README est le **contrat cible** de l'implémentation (approche README-driven).
+Documentation complète : [`doc/`](doc/) · État d'avancement : [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md)
+
+---
+
+## Pourquoi
+
+Remplace `pi-horka-mentor` dont les limites étaient : dépendance dure à Context7, quiz qui interrompent le LLM (au lieu d'une notification), pas de dashboard de progrès, un mode où c'est l'humain qui code, pas de mémoire de ce qui a été vu/validé, pas proactif.
+
+`pi-learn-build` apprend **dans les deux sens** : tu apprends à concevoir (l'IA te demande *ton* approche avant chaque décision), et tu comprends le code qu'elle écrit (leçons + walkthrough du diff). Le build n'est jamais ralenti par l'apprentissage : l'apprentissage vit **en parallèle**, dans le dashboard.
+
+## Ce que ça fait
+
+- **Checkpoints** (issus de vibe-wise) : Build (ton approche d'abord) → Design (tu confirmes) → Implementation (tu autorises) → rapport d'implémentation (tu valides).
+- **Builder à 3 niveaux** : terminal `hc` (défaut), subagent pi bundlé (fallback), agent principal (dernier recours). Même contrat : étape validée → code → diff → validation.
+- **Dial d'autonomie 0–5** (issu de socratiskill) : défaut **1** = « l'IA build, je valide » ; jusqu'à **5** = « je code tout ».
+- **Gate mécanique optionnel** (issu de socratiskill) : bloque les edits tant qu'un checkpoint n'est pas validé. Échappatoire : `ship`.
+- **Dashboard web local** (issu de learn-with-claude) : leçons, quiz, flashcards SM-2, progrès — sur `http://127.0.0.1:4747`. La session **n'attend jamais** une réponse de quiz.
+- **Deck SM-2 global** cross-projets (`~/.learn-build/deck.json`) + niveaux de concepts dérivés (`concepts.json`).
+- **Proactif** : capture tout seul ce que tu as vu/validé/raté (hook `turn_end`) — jamais besoin de le déclencher.
+- **Portable** : marche partout où `pi --mode rpc` marche (T3 Code, Paseo, PandaCode, MonoCode…) et dans tous les modes pi (TUI, print, json, rpc). herdr-app/hc = confort uniquement, jamais une dépendance.
+
+## Installation
+
+```bash
+# Développement (local) :
+pi install ~/Documents/Projects/Pi/Plugins/pi-learn-build
+
+# Publication (plus tard) :
+pi install git:github.com/Sokoshy/pi-learn-build
+```
+
+Aucune dépendance externe requise (pas de Python, pas de Context7, pas de MCP). Le lookup de docs est optionnel.
+
+## Démarrage rapide
+
+```text
+/learnbuild learn
+> Ajoute un système de login à mon app
+```
+
+La première fois : onboarding (une question à la fois). Ensuite l'IA demande **ton** approche avant de proposer quoi que ce soit. Chaque session est restaurée automatiquement (pas de ré-onboarding).
+
+## Comment marche une session
+
+1. **Onboarding** (1× par projet) → état dans `.vibe-wise/`
+2. **✦ Build checkpoint** → l'IA demande ton approche et attend
+3. **✦ Design checkpoint** → design + trade-offs → `Confirm and continue` / `Discuss`
+4. **✦ Implementation checkpoint** → `Implement this step` → **le builder écrit le code**
+5. **Rapport d'implémentation** → quoi/pourquoi/tests → tu valides
+6. **En parallèle, jamais bloquant** : leçons + flashcards dans le dashboard, capture proactive, quiz en attente dans le widget TUI (jamais une interruption du LLM)
+
+Détail complet : [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
+
+## Commandes
+
+| Commande | Effet |
+|---|---|
+| `/learnbuild learn [sujet]` | Active/reprend le mode apprentissage (onboarding si besoin) |
+| `/learnbuild pause` | Pause (`Learning mode: paused`, plus de checkpoints) |
+| `/learnbuild resume` | Reprend |
+| `/learnbuild status` | Niveau, gate, mode, cartes dues, leçon en cours, URL dashboard |
+| `/learnbuild reset` | Reset des notes (preview → confirmation → backup) |
+| `/learnbuild level <0-5>` | Règle le dial d'autonomie (voir table ci-dessous) |
+| `/learnbuild ship [min] <raison>` | Désarme le gate N minutes (défaut 10), jamais questionné |
+| `/learnbuild gate on\|off` | Gate mécanique sur les edits (défaut : off) |
+| `/learnbuild mode sidecar\|inline\|light\|off` | Où vit l'apprentissage (défaut : sidecar = dashboard) |
+| `/learnbuild dashboard` | Affiche l'URL (+ auto-open navigateur) |
+| `/learnbuild builder hc\|subagent` | Force l'adaptateur builder (défaut : auto) |
+| `/skill:learn-build` | Invocation directe du skill (sans la commande extension) |
+
+## Le dial (niveaux d'autonomie)
+
+| Niveau | Qui écrit | |
+|---|---|---|
+| 0 | — | Mode apprentissage désactivé |
+| **1** | **L'IA écrit tout, tu valides** | **Défaut** |
+| 2 | L'IA écrit tout, + quelques trous marqués `À COMPLÉTER` pour toi | |
+| 3 | L'IA écrit squelettes/signatures, **tu remplis les corps** | |
+| 4 | Tu écris presque tout, l'IA fournit hints et exemples courts | |
+| 5 | Tu écris tout, l'IA ne code rien | Philosophie « chiron » |
+
+## Le builder (3 niveaux, même contrat : étape validée → code → diff → tu valides)
+
+| Niveau | Quand | Comment |
+|---|---|---|
+| 1. **Terminal hc** | `hc` dispo | `hc run --bg --name lb-builder-N pi "<étape>"` → `hc wait` → `git diff` → validation. Pane Herdr si Herdr tourne, sinon CLI. |
+| 2. **Subagent pi bundlé** | hc indispo | Spawn interne `pi --mode json -p --no-session --append-system-prompt builder.md` → process pi isolé → diff → validation. |
+| 3. **Agent principal** | Aucun spawn possible | Il code inline (équivalent au niveau 1 du dial). |
+
+## Dashboard
+
+`http://127.0.0.1:4747` (balayage de ports si occupé), servi par l'extension, bind loopback uniquement.
+Onglets : **Live** (leçon en cours) · **Review** (cartes dues) · **Quiz** · **Lessons** · **Progress** (streak, topics weakest-first, force mémoire).
+Auto-open 1×/session (`dashboard.autoOpen`, défaut true) + lien permanent dans le widget TUI. Réponses du dashboard : notées côté serveur, rapportées au tour suivant en une ligne (« Missed: … → clarifie en UNE phrase »). **La session n'attend jamais une réponse de quiz.**
+
+## État & mémoire
+
+| Où | Quoi |
+|---|---|
+| `<projet>/.vibe-wise/` | `profile.md`, `progress.md` (décisions + pending), `project-map.md`, `backups/` |
+| `~/.learn-build/` | `deck.json` (deck SM-2 **global** cross-projets), `concepts.json` (niveaux dérivés), `config.json` |
+
+## Portabilité
+
+Cible : **« marche partout où `pi --mode rpc` marche »** — T3 Code, Paseo, PandaCode et MonoCode ont pi en provider natif (RPC). Le dashboard web = surface universelle (n'importe quel navigateur). En mode sans UI : dialogs via protocole JSON (RPC) ou questions texte avec options numérotées (print/json). Jamais de parsing d'écran, jamais de blocage sans UI. Détail : [`doc/08-PORTABILITE.md`](doc/08-PORTABILITE.md)
+
+## Configuration (`~/.learn-build/config.json`)
+
+```jsonc
+{
+  "level": 1,               // dial 0-5
+  "gate": "off",             // "on" | "off"
+  "mode": "sidecar",         // sidecar | inline | light | off
+  "builder": "auto",         // auto | hc | subagent
+  "dashboard": { "autoOpen": true, "port": 4747 }
+}
+```
+
+## Documentation
+
+| Fichier | Contenu |
+|---|---|
+| [`doc/00-VISION.md`](doc/00-VISION.md) | Problème, objectifs, non-objectifs, principes |
+| [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md) | Déroulé A→Z d'une session, exemples de dialogue |
+| [`doc/02-CHECKPOINTS.md`](doc/02-CHECKPOINTS.md) | Spécification des checkpoints + tool `lb_question` |
+| [`doc/03-ETAT-APPRENANT.md`](doc/03-ETAT-APPRENANT.md) | `.vibe-wise/`, discovery, restore, reset, onboarding |
+| [`doc/04-COMMANDES.md`](doc/04-COMMANDES.md) | Référence complète des commandes |
+| [`doc/05-DIAL-ET-GATE.md`](doc/05-DIAL-ET-GATE.md) | Niveaux 0–5, gate, exemptions, budget, `ship` |
+| [`doc/06-DASHBOARD-ET-SM2.md`](doc/06-DASHBOARD-ET-SM2.md) | Serveur, onglets, SM-2, deck, `concepts.json` |
+| [`doc/07-BUILDER.md`](doc/07-BUILDER.md) | Les 3 niveaux du builder, contrats, cleanup |
+| [`doc/08-PORTABILITE.md`](doc/08-PORTABILITE.md) | Modes pi, matrice capacités, orchestrateurs, règles |
+| [`doc/09-ARCHITECTURE.md`](doc/09-ARCHITECTURE.md) | Arborescence, fichiers, tools, events, tests |
+| [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md) | Phases 0→5, critères d'acceptation, réconciliation doc↔code |
+| [`doc/11-SOURCES-ET-CREDITS.md`](doc/11-SOURCES-ET-CREDITS.md) | Sources du mix, licences, rejetés et pourquoi |
+
+## Crédits & licences
+
+Mix de trois projets MIT, adaptés pour pi : **[vibe-wise](https://github.com/nykooi1/vibe-wise)** (checkpoints, pédagogie, état) · **[socratiskill](https://github.com/VicBa2000/socratiskill)** (dial, gate) · **[learn-with-claude](https://github.com/babakhalid/learn-with-claude)** (dashboard, SM-2, apprentissage parallèle). Patterns : [pi-teach](https://github.com/joshrnoll/pi-teach) (serveur web in-process), exemple `subagent` de pi (spawn). Voir [`doc/11-SOURCES-ET-CREDITS.md`](doc/11-SOURCES-ET-CREDITS.md).
+
+License : MIT (notices des sources conservées).

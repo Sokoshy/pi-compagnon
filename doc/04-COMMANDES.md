@@ -1,0 +1,48 @@
+# 04 — Référence des commandes
+
+> Spécification v0.1. Toutes les commandes sont enregistrées par l'extension (`pi.registerCommand("learnbuild", …)`), disponibles dans **tous** les modes pi (TUI, print, json, rpc) et listées par `get_commands` en RPC. Autocomplétion des sous-commandes.
+
+## `/learnbuild learn [sujet]`
+Active ou reprend le mode apprentissage. Si l'onboarding est incomplet → seulement les questions manquantes. Charge le skill `learn-build` et démarre/continue la tâche de build. **Relancer ne reset rien.**
+
+## `/learnbuild pause`
+`Learning mode: paused` : plus de checkpoints, l'IA travaille en mode normal. Les notes et le deck continuent d'exister.
+
+## `/learnbuild resume`
+Retour à `active`. Un checkpoint en attente au moment de la pause est re-présenté (pas validé).
+
+## `/learnbuild status`
+Une ligne + détails : niveau du dial, gate on/off, mode, cartes dues (N), leçon en cours, étapes confirmées/en attente, URL du dashboard, adaptateur builder actif.
+
+## `/learnbuild reset`
+Reset des notes du projet (voir `03-ETAT-APPRENANT.md` §Reset) : preview → confirmation → backup → templates frais. Deck global et concepts **non** touchés.
+
+## `/learnbuild level <0-5>`
+Règle le dial d'autonomie (voir `05-DIAL-ET-GATE.md`). Persisté dans `config.json` + annoncé dans le chat (`ctx.ui.notify` / texte). Le changement s'applique à la prochaine décision.
+
+## `/learnbuild ship [min] <raison>`
+Désarme le gate `min` minutes (défaut 10). La **raison est obligatoire et jamais questionnée**. Re-armement automatique. Équivalent socratiskill « ship » ; usage type : hotfix, commandes bénignes (`grep foo > /tmp/out`).
+
+## `/learnbuild gate on|off`
+Gate mécanique on/off (défaut **off**). Voir `05-DIAL-ET-GATE.md` pour ce qui est bloqué et les exemptions.
+
+## `/learnbuild mode sidecar|inline|light|off`
+Où vit l'apprentissage (learn-with-claude) :
+- **sidecar** (défaut) : leçons + quiz dans le dashboard ; chat réservé aux décisions.
+- **inline** : quiz dans le chat via `lb_question`, notés par `lb_answer` (jours sans navigateur).
+- **light** : 1 note + 1 question + 1–2 cartes par étape.
+- **off** : apprentissage désactivé (checkpoints subsistent tant que level ≥ 1 ? non — off coupe aussi les checkpoints ; équivalent `level 0` côté enseignement).
+
+## `/learnbuild dashboard`
+Affiche l'URL du dashboard (`ctx.ui.notify` + widget) et l'ouvre dans le navigateur si `dashboard.autoOpen` et pas headless.
+
+## `/learnbuild builder auto|hc|subagent`
+Force l'adaptateur du builder (défaut : **auto** = hc si dispo, sinon subagent). Voir `07-BUILDER.md`.
+
+## `/skill:learn-build`
+Invocation directe du skill (sans l'extension) — même effet que `/learnbuild learn` en mode comportemental (checkpoints en chat). Utile pour tester le skill isolément (phase 0).
+
+## En chat (sans commande)
+- « skip / pause / juste ce fix » → respecté pour la tâche en cours.
+- « plus/moins de checkpoints », « explique-moi X », « donne-moi des options » → préférences ajustées et consignées dans `profile.md`.
+- Un quiz n'est **jamais** lancé par le LLM : il vit dans le dashboard (sidecar) ou via `lb_question` (inline, à une pause naturelle).

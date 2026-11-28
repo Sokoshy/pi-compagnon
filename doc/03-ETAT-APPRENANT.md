@@ -1,0 +1,62 @@
+# 03 — État de l'apprenant
+
+> Spécification v0.1. Sources : vibe-wise (`SKILL.md`, `state-templates.md`, `hooks/session_start.py`) pour l'état projet ; learn-with-claude pour le deck global.
+
+## Deux emplacements
+
+| Emplacement | Contenu | Portée |
+|---|---|---|
+| `<projet>/.vibe-wise/` | `profile.md`, `progress.md`, `project-map.md`, `backups/` | Par projet |
+| `~/.learn-build/` | `deck.json`, `concepts.json`, `config.json` | **Global (cross-projets)** |
+
+## `.vibe-wise/profile.md`
+Snapshot compact des préférences et du niveau : `Learning mode: active|paused`, `Onboarding: complete|incomplete (+ Remaining list)`, niveau de programmation, stack, objectif, préférences (cadence, style de raisonnement, qui code), `Domain` (phase 5). Mise à jour en place (pas d'empilement d'historique).
+
+## `.vibe-wise/progress.md`
+Journal des événements d'apprentissage : concepts expliqués, décisions (proposé/confirmé/implémenté + date), **section Pending** (décisions en attente — écrite dès qu'on pose le checkpoint), questions ratées/réparées, leçons terminées. Format daté `YYYY-MM-DD · status · decision`.
+
+## `.vibe-wise/project-map.md`
+Carte du système d'après le code réel : composants, flux principal, frontières données/trust, inconnues (`?`). Mis à jour aux jalons (System check).
+
+## Discovery (port exact de vibe-wise)
+
+1. Depuis le cwd, remonter **jusqu'à la borne `.git`** (dossier **ou fichier** worktree) ; préférer `.vibe-wise/` sur `.sensible-vibes/` au même niveau ; s'arrêter au premier candidat trouvé (même invalide).
+2. Sans Git : ne regarder **que** le dossier courant.
+3. Jamais d'état d'un repo parent, d'un autre worktree, ou du dossier du package.
+4. Refuser les symlinks (état et fichiers) ; expliquer le problème.
+5. Notes legacy `.sensible-vibes/` : utiliser en place, jamais fusionner/déplacer/reset automatiquement.
+
+## Restore (équivalent du hook SessionStart)
+
+- `pi.on("session_start")` (reasons : startup, reload, new, resume, fork) + `session_compact`.
+- Si `profile.md` actif → `pi.sendMessage({ customType: "learnbuild-restore", display: false })` **sans** déclencher de tour : pointeurs vers les fichiers à lire (jamais d'extraits de notes), « cherche les pending dans tout progress.md », + les concepts `shaky` (max 5) pour pitcher les explications.
+- `profile_is_active` : fichier non vide, pas de ligne `Learning mode: paused` ; symlink/non-fichier/illisible/vide → inactif. **Le learning ne doit jamais empêcher une session de coder** : try/catch global, erreurs muettes.
+
+## Pause / resume
+`/learnbuild pause` → `Learning mode: paused` (plus de checkpoints, l'IA code normalement). `/learnbuild resume` → `active`. Restauration auto au restart si actif.
+
+## Reset (port du contrat reset.py, sans Python)
+
+1. **Preview** en lecture seule : projet, dossier d'état, fichiers, jeton d'empreinte (SHA-256 des contenus).
+2. **Confirmation obligatoire** via picker (`Cancel` / `Reset learning`) → `Onboarding reset: pending` dans le profil (onboarding repart, réponses post-reset seulement).
+3. **Backup complet** dans `.vibe-wise/backups/reset-<ISO>/` **avant** toute écriture.
+4. Re-snapshot : si les notes ont changé depuis la preview → refus, rien perdu.
+5. Remplacement atomique par les templates frais. Échec partiel → message avec le chemin du backup.
+6. Ne jamais toucher au deck global ni à `concepts.json` (le reset est par projet).
+
+## Onboarding (port de onboarding.md)
+
+Une question à la fois (`lb_question`), réutiliser les réponses déjà données, jamais de questionnaire déversé.
+
+1. **« Qu'est-ce qu'on fait ? »** → `New project` / `Existing repo` / `Known project`.
+   - *New* : quoi construire ; architecture marquée « proposée ».
+   - *Existing* : inspection (entrées, deps, storage, déploiement — pas de secrets) → petite carte basée sur preuves → familiarité (`New` / `A little` / `Know it well`) → scope (`Whole system` / `Parts we touch` / `A mix`).
+   - *Known* : familiarité architecture ; maintenir la carte sans enseignement introductif.
+2. **Expérience programmation** : Beginner / Intermediate / Advanced.
+3. **Familiarité stack** (si stack choisie) : Beginner / Intermediate / Advanced (détails par techno acceptés en texte libre).
+4. **Objectif** : débutant + nouveau projet → défaut « comprendre le projet de bout en bout » (ne pas demander) ; sinon demander le focus seulement si pas clair.
+5. **Préférences** : `Use defaults` (cadence normale, questions ouvertes, l'IA écrit) ou `Customize` (fréquence Light/Normal/Frequent · style Open-ended/MCQ/Mixed · qui code AI writes/A mix/More hands-on).
+6. Skip possible → réponses inconnues = « Not specified », setup immédiat.
+7. Résumé en une phrase, puis la tâche de build commence avec la boucle de `01-PARCOURS-SESSION.md`.
+
+Notes dans `.vibe-wise/` : recommander de l'ignorer dans Git ; ne jamais éditer `.gitignore` sans demande (annoncer l'edit si demandé).

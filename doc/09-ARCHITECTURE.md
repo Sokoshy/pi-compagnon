@@ -1,0 +1,69 @@
+# 09 — Architecture du package
+
+> Spécification v0.1. Zéro dépendance externe (TypeBox et l'API pi sont fournies par l'hôte ; le dashboard est HTML+fetch pur).
+
+## Arborescence
+
+```
+pi-learn-build/
+├── package.json            # { "name": "pi-learn-build", "pi": { "extensions": ["./extensions/index.ts"], "skills": ["./skills"] } }
+├── README.md
+├── LICENSE + THIRD-PARTY-NOTICES.md   # MIT ; notices vibe-wise / socratiskill / learn-with-claude
+├── skills/
+│   ├── learn-build/                  # SKILL.md + behavior.md + onboarding.md + state-templates.md
+│   │                                 #   (port vibe-wise, outils pi, lb_question)
+│   └── learn-build-review/SKILL.md   # review SM-2 en chat (mode inline)
+├── extensions/
+│   ├── index.ts            # point d'entrée : tools, events, commandes
+│   ├── state.ts            # discovery .vibe-wise/ + profile_is_active (port session_start.py, PUR, testé)
+│   ├── restore.ts          # construction du message de restauration (pointeurs uniquement)
+│   ├── question.ts         # lb_question : ui.select/custom (TUI) | dialog JSON (RPC) | texte (print/json)
+│   ├── gate.ts             # pi.on("tool_call") → { block: true } + budget + exemptions + ship
+│   ├── dial.ts             # niveaux 0-5, levels.json, shape-check (niveaux ≥ 3)
+│   ├── deck.ts             # port store.js SM-2 (~/.learn-build/deck.json) + concepts.json dérivé (PUR, testé)
+│   ├── server.ts           # dashboard HTTP in-process 127.0.0.1 (pattern pi-teach)
+│   ├── widget.ts           # setWidget TUI : progrès + cartes dues + URL (no-op hors TUI)
+│   ├── capture.ts          # turn_end → progress.md + deck + concepts.json (capture proactive)
+│   ├── builder.ts          # adaptateur : hc (labels herdr.* optionnels) → subagent spawn → inline
+│   └── lb-builder.md        # prompt système du builder (niveau subagent)
+├── dashboard/
+│   └── dashboard.html      # page unique : Live / Review / Quiz / Lessons / Progress (port lwc)
+└── tests/
+    ├── state.test.ts       # port des tests session_start.py (git root, worktree, legacy, symlinks, vide)
+    ├── reset.test.ts       # port des tests reset.py (empreinte, backup, échec partiel)
+    ├── deck.test.ts        # port learn.test.js lwc (SM-2, lapse, takeUnreported) + concepts dérivation
+    ├── gate.test.ts        # niveaux × outils × bash patterns
+    └── widget.test.ts      # statusWidgetLines purs (RPC-safe)
+```
+
+## Modules purs vs glue
+`state.ts`, `deck.ts`, `dial.ts` (données), `reset` : **purs** (aucune import pi) → testables `node --test`. La glue pi reste dans `index.ts` + fichiers dédiés (pattern mentor-lib/mentor de pi-horka-mentor).
+
+## Tools enregistrés (tous `exposure: "model-only"`, `executionMode: "sequential"`)
+
+| Tool | Rôle |
+|---|---|
+| `lb_question` | Checkpoints + onboarding (picker/dialog/texte) |
+| `lb_lesson` | Créer/compléter une leçon (score partiel autorisé) |
+| `lb_items` | Ajouter notes/quiz/cartes/changes à la leçon |
+| `lb_answer` | Noter une réponse inline (mode inline) — grading **hors LLM** quand serveur dispo |
+
+## Events écoutés
+
+| Event | Usage |
+|---|---|
+| `session_start` (startup/reload/new/resume/fork) | Restore du contexte (message invisible, sans tour) |
+| `session_before_compact` | customInstructions : préserver les pending ; « compacting is not approval » |
+| `session_compact` | Ré-injection du message de restauration |
+| `before_agent_start` | Injection `takeUnreported()` (réponses dashboard du run précédent) |
+| `turn_end` | Capture proactive : progress.md, deck, concepts.json, rafraîchit le widget |
+| `tool_call` | Gate (deny writes/mutations sans approbation active) |
+| `session_shutdown` | Close du serveur dashboard, cleanup builders |
+
+## Persistance
+
+- Événements pédagogiques durables : fichiers (`.vibe-wise/`, `~/.learn-build/`) — **la source de vérité**, jamais la mémoire du process.
+- `pi.appendEntry("learnbuild-progress", …)` éventuel pour le suivi inter-restarts de session (mais re-lu depuis les fichiers à chaque `session_start` — extension stateless).
+
+## Anti-dépendances (à ne JAMAIS introduire)
+Context7 obligatoire, Python, MCP requis, service distant, herdr-app/hc requis, parsing d'écran, ACP, repo Agent Skills séparé, build step dashboard (vite/esbuild) — le dashboard reste un fichier HTML statique.
