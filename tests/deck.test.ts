@@ -44,6 +44,7 @@ import { after, test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { execFile } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 
@@ -726,4 +727,74 @@ test("deck.ts stays pure: no home directory, no env, no pi import", () => {
   // Every mutator takes its directory explicitly, so tests never touch the real one.
   assert.match(code, /export function createLesson\(dir: string,/);
   assert.match(code, /export function writeConcepts\(dir: string,/);
+});
+
+// ---------------------------------------------------------------------------
+// Audit externe F2 : le deck GLOBAL est écrit par plusieurs process (deux
+// sessions pi, le dashboard réutilisé). Sans verrou, load-modify-save en
+// parallèle = last-writer-wins → réponses et leçons perdues.
+// ---------------------------------------------------------------------------
+
+test("audit F2: 100 mutations concurrentes de 2 PROCESS distincts — zéro perte", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-f2-"));
+	const lesson = createLesson(dir, { title: "T", goal: "g" }, "/tmp/x");
+	const childCode = `
+import("${path.resolve("extensions/deck.ts").replace(/\\\\/g, "/")}").then((m) => {
+	const dir = ${JSON.stringify(dir)};
+	const lessonId = ${JSON.stringify(lesson.id)};
+	for (let i = 0; i < 50; i += 1) {
+		m.addItems(dir, { lesson_id: lessonId, quiz: [{ question: "q" + process.pid + "-" + i, options: ["a", "b"], answer_index: 1, explanation: "e" }] });
+	}
+});`;
+	const [r1, r2] = await Promise.all([
+		new Promise<number>((res) => execFile(process.execPath, ["-e", childCode], (e) => res(e ? 1 : 0))),
+		new Promise<number>((res) => execFile(process.execPath, ["-e", childCode], (e) => res(e ? 1 : 0))),
+	]);
+	assert.equal(r1 + r2, 0, "les children doivent finir sans erreur");
+	const db = loadDeck(dir);
+	assert.equal(db.quizzes.length, 100, "chaque mutation de chaque process doit survivre");
+	assert.ok(!fs.existsSync(path.join(dir, "deck.json.lock")), "verrou libéré");
+	fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("audit F2: verrou abandonné (process crashé) récupéré, jamais de blocage", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-f2-"));
+	const lockDir = path.join(dir, "deck.json.lock");
+	fs.mkdirSync(lockDir); // crash simulé : personne ne le retirera
+	fs.utimesSync(lockDir, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+	const lesson = createLesson(dir, { title: "T", goal: "g" }, "/tmp/x"); // doit passer malgré le verrou mort
+	assert.ok(lesson, "le verrou abandonné ne bloque pas l'écriture");
+	assert.ok(!fs.existsSync(lockDir), "le verrou abandonné est récupéré");
+	fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("audit F2: verrou vivant d'un autre process → fail-open à l'échéance (l'apprentissage ne bloque jamais)", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-f2-"));
+	const lockDir = path.join(dir, "deck.json.lock");
+	fs.mkdirSync(lockDir); // détenteur vivant simulé (mtime frais)
+	const t0 = Date.now();
+	const lesson = createLesson(dir, { title: "T", goal: "g" }, "/tmp/x");
+	const ms = Date.now() - t0;
+	assert.ok(lesson, "l'écriture passe même sous verrou étranger (advisory)");
+	assert.ok(ms >= 400 && ms < 5_000, `borné (~500 ms, pas un blocage), mesuré ${ms} ms`);
+	fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("audit externe (bonus): answerIndex hors bornes → le quiz est droppé, jamais clampé à 0", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-aidx-"));
+	const lesson = createLesson(dir, { title: "T", goal: "g" }, "/tmp/x");
+	addItems(dir, { lesson_id: lesson.id, quiz: [{ question: "ok?", options: ["a", "b"], answer_index: 1, explanation: "e" }] });
+	// deck hostile : answer_index 5 sur 2 options — clampé à 0 il enseignerait
+	// que « a » est correct ; droppé, il n'enseigne rien du tout.
+	const file = path.join(dir, "deck.json");
+	const db = JSON.parse(fs.readFileSync(file, "utf8"));
+	db.quizzes[0].answerIndex = 5;
+	fs.writeFileSync(file, JSON.stringify(db));
+	assert.equal(loadDeck(dir).quizzes.length, 0, "quiz corrompu droppé à la normalisation");
+	// et depuis lb_items : makeQuiz rejette déjà l'entrée hors bornes (la
+	// normalisation du fichier est la seconde ligne de défense).
+	assert.throws(() => addItems(dir, { lesson_id: lesson.id, quiz: [{ question: "q", options: ["a", "b"], answer_index: 7, explanation: "e" }] }),
+		/answer_index/, "l'entrée agent hors bornes est rejetée dès makeQuiz");
+	assert.equal(loadDeck(dir).quizzes.length, 0, "rien n'a été écrit");
+	fs.rmSync(dir, { recursive: true, force: true });
 });

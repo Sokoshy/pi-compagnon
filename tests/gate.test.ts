@@ -848,3 +848,27 @@ test("audit F2: unresolved variable indirection fails closed", () => {
 	assert.equal(analyzeBashCommand("${INTERCEPT:-rm} -rf /tmp/x").mutating, true);
 	assert.equal(analyzeBashCommand("$TOOL --version").mutating, true);
 });
+
+// ---------------------------------------------------------------------------
+// Audit externe F1 : `>& mot` n'est un fd-dup que si `mot` est un numéro.
+// En bash `>& /etc/x` écrit le fichier (≡ `> /etc/x`).
+// ---------------------------------------------------------------------------
+
+test("audit F1: >& vers un nom de fichier = écriture (bypass corrigé)", () => {
+	for (const c of [
+		"echo hi >& /etc/x",
+		"echo hi 1>& /etc/x",
+		"echo hi 2>& /etc/x",
+		"echo hi >>& /etc/x",
+		"echo hi >& log.txt",
+	]) {
+		assert.equal(analyzeBashCommand(c).mutating, true, `doit être mutante : ${c}`);
+	}
+});
+
+test("audit F1: les vrais fd-dup restent non mutants (non-régression)", () => {
+	for (const c of ["echo hi 2>&1", "echo hi >&2", "echo hi 2>&-", "grep foo bar > /dev/null"]) {
+		assert.equal(analyzeBashCommand(c).mutating, false, `ne doit pas être mutante : ${c}`);
+	}
+	assert.equal(analyzeBashCommand("echo hi &> /etc/x").mutating, true); // &> fichier
+});

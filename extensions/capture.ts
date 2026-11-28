@@ -53,7 +53,7 @@
  *   deterministic tests; the production callers use `Date.now()`.
  */
 
-import { loadDeck, saveDeck } from "./deck.ts";
+import { loadDeck, saveDeck, withDeckLock } from "./deck.ts";
 import type { ActivityEntry, DeckData, Lesson, Quiz } from "./deck.ts";
 
 // ===========================================================================
@@ -259,6 +259,8 @@ export function flushCapture(deckDir: string, input: CaptureInput): CaptureResul
     const presented = Array.isArray(input.presentedQuizIds)
       ? input.presentedQuizIds.filter((id) => typeof id === "string" && id !== "")
       : [];
+    // Audit externe F2 : read-modify-write du deck GLOBAL → verrou consultatif.
+    return withDeckLock(deckDir, (): CaptureResult => {
     const db = loadDeck(deckDir);
     let changed = false;
 
@@ -293,6 +295,7 @@ export function flushCapture(deckDir: string, input: CaptureInput): CaptureResul
 
     if (changed) saveDeck(db, deckDir);
     return { recorded: mutations.length, quizSeen, lessonTouched };
+    });
   } catch {
     return empty;
   }
@@ -325,3 +328,34 @@ export function captureNote(mutations: TurnMutation[], now: number = Date.now())
   return `${dayKey(now)} · build · ${mutations.length} file(s)${detail}`;
 }
 
+
+// ===========================================================================
+// Build log (audit externe F3)
+// ===========================================================================
+
+/**
+ * Fusionne `line` dans la section « ## Build log » de `text` (max `max`
+ * entrées, les plus récentes). Le titre doit être une LIGNE EXACTE : un
+ * « ## Build logs » ou « ## Build log archive » de l'apprenant n'est ni
+ * renommé ni vidé — sans ligne exacte, la section est ajoutée en fin de
+ * fichier. Pure : aucun fs, directement testable.
+ */
+export function mergeBuildLog(text: string, line: string, max: number): string {
+	const section = "## Build log";
+	const entry = `- ${line}`;
+	const lines = text.split("\n");
+	let at = -1;
+	for (let i = lines.length - 1; i >= 0; i -= 1) {
+		if (lines[i].trim() === section) {
+			at = i;
+			break;
+		}
+	}
+	if (at >= 0) {
+		const before = lines.slice(0, at);
+		const oldBullets = lines.slice(at + 1).filter((l) => l.startsWith("- "));
+		const kept = [...oldBullets, entry].slice(-max);
+		return `${before.join("\n").replace(/\s+$/, "")}\n\n${section}\n\n${kept.join("\n")}\n`;
+	}
+	return `${text.replace(/\s*$/, "")}\n\n${section}\n\n${entry}\n`;
+}

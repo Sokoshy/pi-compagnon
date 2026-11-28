@@ -45,7 +45,6 @@ export interface LbQuestionDetails {
 	options: string[];
 	answer: string | null;
 	wasCustom?: boolean;
-	wasCustom?: boolean;
 	grantedImplement: boolean;
 	/** True when the approved step is delegated to the builder (doc/07). */
 	delegated?: boolean;

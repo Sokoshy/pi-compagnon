@@ -138,7 +138,6 @@ import { fileURLToPath } from "node:url";
 // reste chargeable/testable avec `node --test` sans node_modules (D13 : interface
 // LbConfig/loadConfig/saveConfig de tasks/p1a-state.md §3, fournie par un autre agent).
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { LbConfig } from "./config.ts";
 
 // ===========================================================================
 // 1. CŒUR PUR
@@ -557,7 +556,11 @@ function readRedirect(cmd: string, i: number, scan: BashAnalysis): number {
   const op = cmd.slice(i, j);
   while (j < cmd.length && (cmd[j] === " " || cmd[j] === "\t")) j++;
   const t = readToken(cmd, j, scan, 0);
-  const isFdDup = op.includes("&") && !op.startsWith("&"); // `2>&1` : pas d'écriture fichier
+  // `2>&1` : pas d'écriture fichier. MAIS en bash `>& mot` ne duplique le fd
+  // que si `mot` est un NUMÉRO ; sinon c'est une redirection de fichier
+  // (`>& /etc/x` ≡ `> /etc/x`). Un target non numérique est donc une écriture
+  // (audit externe F1 — contournement vérifié du gate en conditions réelles).
+  const isFdDup = (op === ">&" || op === ">>&") && /^\d+$/.test(t.text);
   if (op.includes(">") && !isFdDup) {
     if (!isDiscardTarget(t.text)) {
       mark(scan, `redirection ${op} ${truncate(t.text, 60)}`);
@@ -1113,28 +1116,6 @@ export interface GateHandle {
   setEnabled(b: boolean): void;
   /** re-sauvegarde config.gate via saveConfig (jamais de throw) */
   persist(): void;
-}
-
-/**
- * Construit un GateHandle adossé à un LbConfig (D13). Le défaut OFF vient des
- * défauts de config.ts (`gate: "off"`) : `createGateState(cfg.gate === "on")`.
- * saveConfig est importé dynamiquement : aucune dépendance runtime tant que le
- * handle n'est pas persisté, et un échec d'écriture config ne casse jamais la session.
- */
-export function createGateHandle(cfg: LbConfig): GateHandle {
-  const state = createGateState(cfg.gate === "on");
-  const persistCfg = (): void => {
-    void import("./config.ts")
-      .then((m) => { try { m.saveConfig(cfg); } catch { /* jamais de throw */ } })
-      .catch(() => { /* config.ts absent ou illisible → gate en mémoire seulement */ });
-  };
-  return {
-    state,
-    approveStep: () => approveStep(state),
-    ship: (minutes, reason) => ship(state, minutes, reason, Date.now()),
-    setEnabled: (b) => { setEnabled(state, b); cfg.gate = b ? "on" : "off"; persistCfg(); },
-    persist: () => persistCfg(),
-  };
 }
 
 /**

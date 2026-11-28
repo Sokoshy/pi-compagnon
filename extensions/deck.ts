@@ -425,11 +425,14 @@ function normalizeAttempt(raw: Record<string, unknown>): QuizAttempt {
   };
 }
 
-/** One quiz, repaired with defaults (an unusable answer index becomes 0). */
+/** One quiz, repaired with defaults. An out-of-range answer index drops the
+ * quiz entirely: clamping to 0 would silently teach that option 0 is correct
+ * (audit externe, même famille que M1 — un deck hostile ne doit pas tromper). */
 function normalizeQuiz(raw: unknown): Quiz | null {
   if (!isEmptyObject(raw) || typeof raw.id !== "string" || !isSafeId(raw.id)) return null;
   const options = strList(raw.options);
   const answerIndex = count(raw.answerIndex);
+  if (answerIndex >= options.length) return null;
   const kind = (QUIZ_KINDS as readonly string[]).includes(str(raw.kind)) ? (raw.kind as QuizKind) : "check";
   return {
     id: raw.id,
@@ -437,7 +440,7 @@ function normalizeQuiz(raw: unknown): Quiz | null {
     kind,
     question: str(raw.question),
     options,
-    answerIndex: answerIndex < options.length ? answerIndex : 0,
+    answerIndex,
     explanation: str(raw.explanation),
     tags: strList(raw.tags),
     createdAt: finite(raw.createdAt) ?? 0,
@@ -573,12 +576,66 @@ export function saveDeck(db: DeckData, dir: string = learnBuildDir()): void {
   writeAtomic(deckFilePath(dir), `${JSON.stringify(db, null, 2)}\n`);
 }
 
+/**
+ * Verrou inter-processus consultatif (audit externe F2). Le deck est GLOBAL :
+ * deux sessions pi dans deux projets — et le dashboard d'un autre process —
+ * écrivent le même deck.json. Sans verrou, load-modify-save en parallèle est
+ * last-writer-wins : une réponse notée, voire une leçon entière, disparaît.
+ *
+ * - `mkdir` exclusif : atomique sur POSIX et Windows (`EEXIST` = déjà tenu) ;
+ * - attente bornée (`LOCK_TIMEOUT_MS`) : les mutations durent quelques ms ;
+ * - verrou abandonné (`LOCK_STALE_MS`, process crashé) → récupéré ;
+ * - à l'échéance on procède SANS verrou : l'apprentissage ne bloque jamais
+ *   une session (doc/09) — une écriture concurrente vaut mieux qu'un échec.
+ */
+const LOCK_STALE_MS = 5_000;
+const LOCK_TIMEOUT_MS = 500;
+
+function sleepSync(ms: number): void {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function withDeckLock<T>(dir: string, fn: () => T): T {
+	const lockDir = `${deckFilePath(dir)}.lock`;
+	fs.mkdirSync(path.dirname(lockDir), { recursive: true });
+	const start = Date.now();
+	for (;;) {
+		try {
+			fs.mkdirSync(lockDir); // atomique : seul un process le crée
+			try {
+				return fn();
+			} finally {
+				try {
+					fs.rmSync(lockDir, { recursive: true, force: true });
+				} catch {
+					/* déjà parti */
+				}
+			}
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+		}
+		try {
+			const st = fs.statSync(lockDir);
+			if (Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+				fs.rmSync(lockDir, { recursive: true, force: true }); // process crashé → récupéré
+				continue;
+			}
+		} catch {
+			continue; // vient d'être libéré → retenter
+		}
+		if (Date.now() - start > LOCK_TIMEOUT_MS) return fn(); // advisory : jamais bloquer
+		sleepSync(5);
+	}
+}
+
 /** Read-modify-write helper: `fn` throws before anything is written, like lwc. */
 function mutate<T>(dir: string, fn: (db: DeckData) => T): T {
-  const db = loadDeck(dir);
-  const result = fn(db);
-  saveDeck(db, dir);
-  return result;
+	return withDeckLock(dir, () => {
+		const db = loadDeck(dir);
+		const result = fn(db);
+		saveDeck(db, dir);
+		return result;
+	});
 }
 
 // ===========================================================================
@@ -905,6 +962,7 @@ export interface UnreportedAnswer {
  * to report — learning never blocks a session (doc/09, doc/10).
  */
 export function takeUnreported(dir: string): UnreportedAnswer[] {
+  return withDeckLock(dir, (): UnreportedAnswer[] => {
   const db = loadDeck(dir);
   const out: UnreportedAnswer[] = [];
   for (const quiz of db.quizzes) {
@@ -921,6 +979,7 @@ export function takeUnreported(dir: string): UnreportedAnswer[] {
   }
   if (out.length > 0) saveDeck(db, dir);
   return out;
+  });
 }
 
 // ===========================================================================

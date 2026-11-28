@@ -290,20 +290,27 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 	/** Read a POST body; > 1 Mo destroys the socket (no response at all). */
 	function readBody(req: http.IncomingMessage): Promise<BodyResult> {
 		return new Promise((resolve) => {
-			let data = "";
+			// Audit externe F7 : décodage UNE SEULE fois, à la fin. `data += chunk`
+			// décodait chaque chunk isolément — un caractère multi-octet coupé
+			// par TCP (ex. « é » = C3 A9 entre deux chunks) devenait U+FFFD et
+			// JSON.parse échouait (400 « invalid JSON »).
+			const chunks: Buffer[] = [];
+			let size = 0;
 			let tooLarge = false;
 			req.on("data", (chunk: Buffer) => {
 				if (tooLarge) return;
-				data += chunk;
-				if (data.length > MAX_BODY_BYTES) {
+				chunks.push(chunk);
+				size += chunk.length;
+				if (size > MAX_BODY_BYTES) {
 					tooLarge = true;
-					data = "";
+					chunks.length = 0;
 					req.destroy();
 				}
 			});
 			req.on("end", () => {
 				if (tooLarge) return resolve({ ok: false, tooLarge: true });
 				try {
+					const data = chunks.length > 0 ? Buffer.concat(chunks).toString("utf8") : "";
 					resolve({ ok: true, tooLarge: false, value: data ? JSON.parse(data) : {} });
 				} catch {
 					resolve({ ok: false, tooLarge: false });

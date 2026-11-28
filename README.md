@@ -4,7 +4,7 @@
 > L'IA écrit le code ; toi tu conçois, tu décides et tu valides. Jamais l'inverse.
 
 > **Statut : v0.1 implémentée** — toutes les phases livrées (skill, extension, dashboard, builder,
-> domaines hors-dev), 161 tests verts, E2E réels. Documentation : [`doc/`](doc/) ·
+> domaines hors-dev), 174 tests verts, E2E réels. Documentation : [`doc/`](doc/) ·
 > Phases : [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md)
 ---
 

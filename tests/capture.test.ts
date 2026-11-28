@@ -39,6 +39,7 @@ import {
   captureNote,
   collectMutations,
   flushCapture,
+  mergeBuildLog,
 } from "../extensions/capture.ts";
 import type { CaptureInput } from "../extensions/capture.ts";
 import {
@@ -547,4 +548,36 @@ test("restore: no global directory at all is an empty shaky list, not an error",
   const message = buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR);
   assert.ok(!message.includes("Shaky concepts"));
   assert.ok(message.includes("/pkg/skills/learn-build/SKILL.md"));
+});
+
+// ---------------------------------------------------------------------------
+// Audit externe F3 : le titre « ## Build log » doit être une ligne exacte.
+// Un « ## Build logs » / « ## Build log archive » de l'apprenant n'est ni
+// renommé ni vidé.
+// ---------------------------------------------------------------------------
+
+test("audit F3: « ## Build logs » (pluriel) — prose intacte, section ajoutée séparée", () => {
+	const text = "# Progress\n\n## Build logs\n\nMy own notes about the build.\nMore prose I care about.\n";
+	const out = mergeBuildLog(text, "2026-01-01 did X", 30);
+	assert.ok(out.includes("## Build logs"), "le titre pluriel n'est pas renommé");
+	assert.ok(out.includes("My own notes about the build."), "la prose survit");
+	assert.ok(out.includes("More prose I care about."), "toute la prose survit");
+	assert.ok(out.includes("## Build log\n\n- 2026-01-01 did X"), "une section distincte est ajoutée");
+});
+
+test("audit F3: vraie section « ## Build log » — fusion mécanique, max 30", () => {
+	let text = "# Progress\n\n## Build log\n\n- 2025-12-31 first\n";
+	for (let i = 0; i < 35; i += 1) text = mergeBuildLog(text, `2026-01-01 line ${i}`, 30);
+	const bullets = text.split("\n").filter((l) => l.startsWith("- "));
+	assert.equal(bullets.length, 30, "cap mécanique tenu");
+	assert.ok(bullets[0].includes("line 5"), "les plus anciennes tombent");
+	assert.ok(bullets[29].includes("line 34"), "la plus récente reste");
+	assert.ok(!text.includes("2025-12-31 first"), "l'ancienne entrée est sortie du cap");
+});
+
+test("audit F3: archive nommée « ## Build log archive » intacte", () => {
+	const text = "# P\n\n## Build log archive\n\nOld mechanical lines.\n\n## Build log\n\n- a\n";
+	const out = mergeBuildLog(text, "new line", 30);
+	assert.ok(out.includes("## Build log archive"), "archive conservée");
+	assert.ok(out.includes("Old mechanical lines."), "contenu de l'archive conservé");
 });

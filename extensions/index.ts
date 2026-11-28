@@ -45,7 +45,7 @@ import { learnBuildDir } from "./config.ts";
 import { Type } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { registerWidget, type WidgetSnapshot } from "./widget.ts";
-import { collectMutations, flushCapture, captureNote } from "./capture.ts";
+import { collectMutations, flushCapture, captureNote, mergeBuildLog } from "./capture.ts";
 import { createBuilder } from "./builder.ts";
 import { createDashboard, openBrowser } from "./server.ts";
 
@@ -96,25 +96,13 @@ function isRegularFileSync(file: string): boolean {
 }
 
 function appendBuildLog(progressPath: string, line: string): void {
+	// Le cœur (fusion, titre en ligne exacte — audit externe F3) vit dans
+	// capture.ts `mergeBuildLog` : pur, donc testé directement.
 	try {
 		if (!isRegularFileSync(progressPath)) return; // M3: no write-through symlinks
 		if (fs.statSync(progressPath).size > 2 * 1024 * 1024) return; // M4: bounded read
-		let text = fs.readFileSync(progressPath, "utf8");
-		const section = "## Build log";
-		const entry = `- ${line}`;
-		if (text.includes(section)) {
-			const [head, ...rest] = text.split(section);
-			let body = rest.join(section);
-			const lines = body.split("\n");
-			const firstBullet = lines.findIndex((l) => l.startsWith("- "));
-			const bullets = firstBullet >= 0 ? lines.slice(firstBullet).filter((l) => l.startsWith("- ") || l.trim() === "") : [];
-			const kept = [...bullets.filter((l) => l.startsWith("- ")), entry].slice(-BUILD_LOG_MAX);
-			body = `\n\n${section}\n\n${kept.join("\n")}\n`;
-			text = `${head}${body}`;
-		} else {
-			text = `${text.replace(/\s*$/, "")}\n\n${section}\n\n${entry}\n`;
-		}
-		fs.writeFileSync(progressPath, text, "utf8");
+		const text = fs.readFileSync(progressPath, "utf8");
+		fs.writeFileSync(progressPath, mergeBuildLog(text, line, BUILD_LOG_MAX), "utf8");
 	} catch {
 		// the build log never breaks the session
 	}
