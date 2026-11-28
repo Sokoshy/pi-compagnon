@@ -69,6 +69,8 @@ function rankShaky(entries: ShakyEntry[]): string[] {
 
 /** Parse `concepts.json`; `null` when it is not a usable concepts object. */
 function shakyFromConceptsFile(file: string): string[] | null {
+  // Audit release M4: bounded read — a giant concepts file is no shaky list.
+  if (fs.statSync(file).size > 2 * 1024 * 1024) return null;
   const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
   const entries: ShakyEntry[] = [];

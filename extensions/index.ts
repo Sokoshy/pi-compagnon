@@ -80,8 +80,25 @@ const COMPACT_INSTRUCTIONS = [
  * untouched (doc/02: the model owns the topics; this section is generated).
  */
 const BUILD_LOG_MAX = 30;
+/**
+ * Audit release M3: the extension must never write through a symlinked state
+ * file (a single approved step could plant a persistent write-through).
+ * Returns true when the path is a regular file on disk — no symlink, no
+ * missing parent oddities. Fail-open: refusal = skip the mechanical write.
+ */
+function isRegularFileSync(file: string): boolean {
+	try {
+		const st = fs.lstatSync(file);
+		return st.isFile() && !st.isSymbolicLink();
+	} catch {
+		return false;
+	}
+}
+
 function appendBuildLog(progressPath: string, line: string): void {
 	try {
+		if (!isRegularFileSync(progressPath)) return; // M3: no write-through symlinks
+		if (fs.statSync(progressPath).size > 2 * 1024 * 1024) return; // M4: bounded read
 		let text = fs.readFileSync(progressPath, "utf8");
 		const section = "## Build log";
 		const entry = `- ${line}`;
@@ -175,7 +192,9 @@ export default function (pi: ExtensionAPI): void {
 	// writes code files is denied — code writes belong to write/edit.
 	// ------------------------------------------------------------------
 	const WRITE_TEXT_TOOLS = new Set(["write", "edit", "replace", "replace_match", "insert"]);
-	const CODE_FILE_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|rb|cs|c|h|cpp|hpp|swift|kt|sql|php)(?=[\s"'`>|;),}]|$)/i;
+	// Audit release F3: the shape protection also guards scripts and build
+	// files, not only "classical" source extensions.
+	const CODE_FILE_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|pyi|go|rs|java|rb|cs|c|h|cpp|hpp|swift|kt|sql|php|sh|bash|zsh|ksh|fish|ps1|psm1|mk|cmake)(?=[\s"'`>|;),}]|$)|(?:^|[\s"'`>|;),}])(?:makefile|gnumakefile|justfile|cmakelists\.txt|\.envrc)(?=[\s"'`>|;),}]|$)/i;
 	const SHAPE_HINT =
 		"Level 3+: function bodies are yours to write — I provide skeletons, signatures and hints (ask for the hint ladder L0–L4). Change the dial with /learnbuild level <0-5> if you want me to write them.";
 	pi.on("tool_call", async (event) => {
@@ -365,7 +384,7 @@ export default function (pi: ExtensionAPI): void {
 			"Add learning items to a lesson: notes (micro-lessons), quiz (2-4 options, answer_index, explanation), flashcards (front/back/tags), changes (diff walkthrough {file, what, why}), summary. Appears live in the dashboard.",
 		parameters: Type.Object({
 			lesson_id: Type.String(),
-			notes: Type.Optional(Type.Array(Type.Object({ title: Type.String(), body: Type.String() }))),
+			notes: Type.Optional(Type.Array(Type.Object({ title: Type.String(), body: Type.String() }), { maxItems: 50 })),
 			quiz: Type.Optional(Type.Array(Type.Object({
 				question: Type.String(),
 				options: Type.Array(Type.String(), { minItems: 2, maxItems: 4 }),
@@ -373,12 +392,12 @@ export default function (pi: ExtensionAPI): void {
 				explanation: Type.String({ description: "Why the right answer is right. Never revealed before the learner answers." }),
 				tags: Type.Optional(Type.Array(Type.String())),
 				kind: Type.Optional(StringEnum(["predict", "check", "diff"] as const)),
-			}))),
+			}), { maxItems: 50 })),
 			flashcards: Type.Optional(Type.Array(Type.Object({
 				front: Type.String(), back: Type.String(),
 				tags: Type.Optional(Type.Array(Type.String())),
-			}))),
-			changes: Type.Optional(Type.Array(Type.Object({ file: Type.Optional(Type.String()), what: Type.String(), why: Type.String() }))),
+			}), { maxItems: 100 })),
+			changes: Type.Optional(Type.Array(Type.Object({ file: Type.Optional(Type.String()), what: Type.String(), why: Type.String() }), { maxItems: 100 })),
 			summary: Type.Optional(Type.String()),
 		}),
 		executionMode: "sequential",
@@ -881,6 +900,8 @@ export default function (pi: ExtensionAPI): void {
  */
 function setLearningModeLine(profilePath: string, mode: "active" | "paused"): boolean {
 	try {
+		if (!isRegularFileSync(profilePath)) return false; // M3: no write-through symlinks
+		if (fs.statSync(profilePath).size > 1024 * 1024) return false; // M4: bounded read
 		const text = fs.readFileSync(profilePath, "utf8");
 		const line = `Learning mode: ${mode}`;
 		const re = /^Learning mode:.*$/im;

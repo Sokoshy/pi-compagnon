@@ -148,6 +148,8 @@ export function profileIsActive(profilePath: string): boolean {
     if (lst.isSymbolicLink()) return false;
     const stat = fs.statSync(profilePath);
     if (!stat.isFile()) return false;
+    // Audit release M4: bounded read — a giant profile is not an active one.
+    if (stat.size > 1024 * 1024) return false;
     const bytes = fs.readFileSync(profilePath);
     // Fatal decoding, like Python's strict `encoding="utf-8"` text mode:
     // undecodable bytes are not evidence of active learning. `ignoreBOM` keeps
@@ -182,6 +184,8 @@ export function defaultStateDir(cwd: string): string {
  */
 export function hasPendingDecision(progressPath: string): boolean {
   try {
+    // Audit release M4: bounded read — a giant progress file has no heading.
+    if (fs.statSync(progressPath).size > 2 * 1024 * 1024) return false;
     const bytes = fs.readFileSync(progressPath);
     // Lenient decoding here: a heading is ASCII, and a stray invalid byte must
     // not hide a pending decision that still awaits an answer.

@@ -565,7 +565,7 @@ function renderQuizHome() {
         <div><div class="t">${esc(lesson.title)}</div><div class="m">${esc(lesson.project)} · ${plural(list.length, 'question')}</div></div>
         <div class="meter-col"><div class="meter" role="img" aria-label="${passed} of ${list.length} passed"><div style="width:${(passed / list.length) * 100}%"></div></div>
           <div class="score">${passed}/${list.length} passed</div></div>
-        <button class="btn btn-sm" data-redo="${id}">${passed === list.length ? 'Redo' : passed || list.some((q) => q.attempts) ? 'Continue' : 'Start'}</button>
+        <button class="btn btn-sm" data-redo="${esc(id)}">${passed === list.length ? 'Redo' : passed || list.some((q) => q.attempts) ? 'Continue' : 'Start'}</button>
       </div>`;
     }).join('')}</div>
     <div class="section eyebrow">Questions</div>
@@ -581,11 +581,11 @@ function renderQuizHome() {
         <div class="qrow-head">${ic}
           <span class="qt">${inline(q.question)}<span class="qm">${esc(meta)} · ${esc(q.lesson)}</span></span>
           <span class="act">${st === 'passed'
-            ? `<button class="link" data-qopen="${q.id}" aria-expanded="${open}">${open ? 'Hide answer' : 'Show answer'}</button>`
-            : `<button class="btn btn-sm" data-qone="${q.id}">${st === 'missed' ? 'Retry' : 'Answer'}</button>`}</span>
+            ? `<button class="link" data-qopen="${esc(q.id)}" aria-expanded="${open}">${open ? 'Hide answer' : 'Show answer'}</button>`
+            : `<button class="btn btn-sm" data-qone="${esc(q.id)}">${st === 'missed' ? 'Retry' : 'Answer'}</button>`}</span>
         </div>
         ${open && q.reveal ? `<div class="reveal"><b>${inline(q.reveal.answer)}</b><div style="margin-top:4px">${md(q.reveal.explanation)}</div>
-          <div style="margin-top:8px"><button class="link" data-qone="${q.id}">Answer it again</button></div></div>` : ''}
+          <div style="margin-top:8px"><button class="link" data-qone="${esc(q.id)}">Answer it again</button></div></div>` : ''}
       </div>`;
     }).join('') : `<p class="lede" style="padding:12px 4px;margin:0">Nothing here yet.</p>`}</div>`;
 }
@@ -631,7 +631,7 @@ function renderLessons() {
   <div class="stack">${S.lessons.map((l) => {
     const open = openLessons.has(l.id);
     return `<div class="panel">
-      <button class="lesson-row" data-lesson="${l.id}" aria-expanded="${open}">
+      <button class="lesson-row" data-lesson="${esc(l.id)}" aria-expanded="${open}">
         <div class="lesson-meta"><span>${esc(l.project)}</span><span>${date(l.createdAt)}</span><span class="tnum">${plural((l.changes || []).length, 'change')}</span></div>
         <h3 style="margin-bottom:0">${esc(l.title)}</h3>
         ${l.summary ? `<div class="body" style="margin-top:4px">${md(l.summary)}</div>` : ''}

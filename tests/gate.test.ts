@@ -32,6 +32,7 @@ import {
   createGateState,
   decide,
   isBashMutating,
+  analyzeBashCommand,
   ship,
 } from "../extensions/gate.ts";
 import type { GateState } from "../extensions/gate.ts";
@@ -811,4 +812,39 @@ test("gate: the write-tool set still matches doc/05", () => {
   for (const tool of ["read", "grep", "find", "ls", "codemode"]) {
     assert.equal(WRITE_TOOLS.has(tool), false, `${tool} must not be gated`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Audit release : C1 (heredoc → stdin interpreter) + F2 (variable indirection)
+// ---------------------------------------------------------------------------
+
+test("audit C1: heredoc feeding a stdin interpreter is always mutating", () => {
+	const vectors = [
+		"bash <<'EOF'\ntouch /tmp/x\nEOF",
+		"sh -s <<'EOF'\ntouch /tmp/x\nEOF",
+		"python3 - <<'EOF'\nopen('/tmp/x','w')\nEOF",
+		"node <<'EOF'\nrequire('fs').writeFileSync('/tmp/x','')\nEOF",
+		"perl <<'EOF'\nprint 1\nEOF",
+		"ruby <<'EOF'\nputs 1\nEOF",
+		"/bin/bash <<EOF\necho x > /tmp/x\nEOF",
+		"unknown-tool <<EOF\nanything\nEOF",
+	];
+	for (const v of vectors) {
+		const a = analyzeBashCommand(v);
+		assert.equal(a.mutating, true, `must be mutating: ${v.split("\n")[0]}`);
+	}
+});
+
+test("audit C1: safe stdin readers keep their heredoc allowance", () => {
+	assert.equal(analyzeBashCommand("cat <<'EOF'\nhello\nEOF").mutating, false);
+	assert.equal(analyzeBashCommand("grep foo <<'EOF'\nbar\nEOF").mutating, false);
+	assert.equal(analyzeBashCommand("jq . <<'EOF'\n{}\nEOF").mutating, false);
+	// cat with a redirect stays denied (existing behavior, B-class)
+	assert.equal(analyzeBashCommand("cat <<'EOF' > /tmp/app/x.ts\nhello\nEOF").mutating, true);
+});
+
+test("audit F2: unresolved variable indirection fails closed", () => {
+	assert.equal(analyzeBashCommand("CMD=rm; $CMD -rf /tmp/x").mutating, true);
+	assert.equal(analyzeBashCommand("${INTERCEPT:-rm} -rf /tmp/x").mutating, true);
+	assert.equal(analyzeBashCommand("$TOOL --version").mutating, true);
 });

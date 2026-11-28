@@ -337,6 +337,19 @@ const PIPE_INTERPRETERS: ReadonlySet<string> = new Set([
 
 const PYTHON_CMDS: ReadonlySet<string> = new Set(["python", "python3", "pypy", "pypy3"]);
 
+/**
+ * Commands that merely READ stdin and can safely receive a heredoc body
+ * (audit release C1): anything else fed by a heredoc is treated as executing
+ * the body — the body is never scanned, so the segment is marked mutating.
+ * `awk` is deliberately absent: `awk -f -` executes its stdin.
+ */
+const SAFE_HEREDOC_READERS: ReadonlySet<string> = new Set([
+  "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "jq", "wc", "sort", "uniq",
+  "cut", "tr", "nl", "column", "sed", "less", "more", "md5sum", "sha1sum", "sha256sum",
+  "sha512sum", "cksum", "base64", "xxd", "od", "strings", "file", "iconv", "fmt",
+  "fold", "expand", "unexpand", "comm", "join", "paste", "diff",
+]);
+
 const NPM_LIKE: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn"]); // bun traité à part (-e)
 const NPM_MUTATING: ReadonlySet<string> = new Set([
   "install", "i", "add", "remove", "rm", "un", "uninstall", "unlink", "update", "up",
@@ -594,6 +607,14 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
   let cmd = path.posix.basename(w[0]).toLowerCase();
   if (cmd.length > 1 && cmd[0] === "g" && KNOWN_CMDS.has(cmd.slice(1))) cmd = cmd.slice(1);
   const args = w.slice(1);
+
+  // Audit release F2: unresolved variable indirection (`CMD=rm; $CMD -rf x`)
+  // hides the command word. Fail closed: a command word containing an
+  // expansion is treated as mutating — we cannot know what it resolves to.
+  if (cmd.includes("$")) {
+    mark(scan, `unresolved command word (F2)`);
+    return;
+  }
 
   if (inPipeline && PIPE_INTERPRETERS.has(cmd)) {
     mark(scan, `piped into interpreter ${cmd}`);
@@ -929,7 +950,15 @@ function scanCommand(cmd: string, scan: BashAnalysis, depth: number): void {
         if (cmd[k] === "-") { stripTabs = true; k++; }
         while (k < n && (cmd[k] === " " || cmd[k] === "\t")) k++;
         const t = readToken(cmd, k, scan, depth);
-        if (t.text) pendingHeredocs.push({ delim: t.text, stripTabs });
+        if (t.text) {
+          pendingHeredocs.push({ delim: t.text, stripTabs });
+          // Audit release C1: a heredoc feeding a stdin-reading interpreter
+          // (bash / sh -s / python3 - / node / perl / ruby…) executes its body,
+          // which is never scanned. Deny conservatively unless the command is
+          // a known safe stdin reader.
+          const first = (words[0] ?? "").toLowerCase().split("/").pop() ?? "";
+          if (!SAFE_HEREDOC_READERS.has(first)) mark(scan, `heredoc → ${first || "stdin"} (C1)`);
+        }
         i = t.end;
         continue;
       }

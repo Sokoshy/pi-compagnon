@@ -202,3 +202,26 @@ rapport final si elles changent un comportement documenté.
   artefact non-code : deny .md sans approbation → ship → écriture autorisée
   (même chemin mécanique que le code). domain-map.md créé seulement si
   Domain ≠ software (template state-templates.md).
+
+## Release v0.1 (audit final)
+
+- **D31 — audit release corrigé** : C1 heredoc→interpréteur stdin (fail-closed
+  : tout heredoc sur commande non-lecteur-sûr = mutating, replay 6/6 DENY,
+  cat heredoc bénin ALLOW, cat > code.ts DENY) ; M1 ids du deck contraints à
+  `[A-Za-z0-9_-]` à la normalisation (entrées hostiles droppées) + esc() sur
+  les 5 attributs data-* + CSP `default-src 'self'` sur la page ; M2
+  allowlist Host (127.0.0.1|localhost:<port réel>) sur TOUTES les routes
+  (DNS-rebinding → 403, replay socket brut) ; M3 appendBuildLog +
+  setLearningModeLine refusent les symlinks (lstat) ; M4 caps : deck 8 Mo
+  (quarantaine), concepts 2 Mo, profile 1 Mo, progress 2 Mo, maxItems
+  lb_items (50/100) — replay 115 Mo → 0 ms ; F2 mot de commande non résolu
+  ($) = DENY ; F3 CODE_FILE_RE + .sh/.bash/Makefile/justfile/.envrc/.ps1/
+  .cmake ; F4 `--` avant le prompt des spawns (step commençant par « - »).
+- **D32 — acceptés par design (documentés)** : F1 `correctIndex` visible dans
+  l'onglet Live APRÈS une tentative (lwc : verdict post-réponse, doc/06
+  « jamais AVANT la réponse ») ; F5 mtime deck via /api/stamp (cheap poll,
+  loopback only) ; F6 réutilisation même BUILD cross-session (deck GLOBAL
+  par design, fingerprint BUILD vérifié, ports scannés).
+- Replay intégral : suite phase 2 (B1–B6) 43/43 PASS, audit replay 16/16
+  PASS, 164/164 tests, extension charge sans warning (install réel
+  vérifié : commandes learnbuild + skill listés, load error false).

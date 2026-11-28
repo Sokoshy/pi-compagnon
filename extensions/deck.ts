@@ -393,7 +393,7 @@ function quarantineDeck(file: string): void {
 
 /** One card, repaired with defaults (a card without an id is unusable: dropped). */
 function normalizeCard(raw: unknown): Card | null {
-  if (!isEmptyObject(raw) || typeof raw.id !== "string" || raw.id === "") return null;
+  if (!isEmptyObject(raw) || typeof raw.id !== "string" || !isSafeId(raw.id)) return null;
   const createdAt = finite(raw.createdAt) ?? 0;
   const card: Card = {
     id: raw.id,
@@ -427,7 +427,7 @@ function normalizeAttempt(raw: Record<string, unknown>): QuizAttempt {
 
 /** One quiz, repaired with defaults (an unusable answer index becomes 0). */
 function normalizeQuiz(raw: unknown): Quiz | null {
-  if (!isEmptyObject(raw) || typeof raw.id !== "string" || raw.id === "") return null;
+  if (!isEmptyObject(raw) || typeof raw.id !== "string" || !isSafeId(raw.id)) return null;
   const options = strList(raw.options);
   const answerIndex = count(raw.answerIndex);
   const kind = (QUIZ_KINDS as readonly string[]).includes(str(raw.kind)) ? (raw.kind as QuizKind) : "check";
@@ -458,7 +458,7 @@ function normalizeNote(raw: Record<string, unknown>): LessonNote {
 
 /** One lesson, repaired with defaults (an id is required: dropped otherwise). */
 function normalizeLesson(raw: unknown): Lesson | null {
-  if (!isEmptyObject(raw) || typeof raw.id !== "string" || raw.id === "") return null;
+  if (!isEmptyObject(raw) || typeof raw.id !== "string" || !isSafeId(raw.id)) return null;
   const createdAt = finite(raw.createdAt) ?? 0;
   const completedAt = finite(raw.completedAt);
   return {
@@ -509,6 +509,12 @@ export function loadDeck(dir: string = learnBuildDir()): DeckData {
   const file = deckFilePath(dir);
   let text: string;
   try {
+    // Audit release M4: a hostile multi-hundred-MB deck must not stall the
+    // event loop in a synchronous parse — cap like a corrupt file.
+    if (fs.statSync(file).size > 8 * 1024 * 1024) {
+      quarantineDeck(file);
+      return emptyDeck();
+    }
     text = fs.readFileSync(file, "utf8");
   } catch {
     // Absent (first run) or unreadable (permissions): empty, nothing moved —
@@ -580,6 +586,11 @@ function mutate<T>(dir: string, fn: (db: DeckData) => T): T {
 // ===========================================================================
 
 /** `card_1a2b3c4d`: 4 random bytes, same shape as lwc. */
+/** Audit release M1: ids reach HTML attributes — restrict them to a plain charset. */
+function isSafeId(id: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id);
+}
+
 function newId(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(4).toString("hex")}`;
 }

@@ -196,6 +196,7 @@ export function buildHcRunArgs(
   args.push("--", "pi", "-ne"); // -ne: the builder never inherits the learning gate
   if (provider) args.push("--provider", provider); // inherit the session's provider,
   if (model) args.push("--model", model); // never the agent dir's default model
+  args.push("--"); // audit release F4: a step starting with "-" is a prompt, not a flag
   args.push(hcTaskPrompt(step)); // step.text is ONE argv element, never shell-evaluated
   return args;
 }
@@ -220,6 +221,7 @@ export function buildSubagentArgs(
     "read,write,edit,bash,grep,find,codemode",
   ];
   if (model) args.push("--model", model);
+  args.push("--"); // audit release F4: a step starting with "-" is a prompt, not a flag
   args.push(`Task: ${step.text}`);
   return args;
 }

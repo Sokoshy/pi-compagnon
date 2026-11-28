@@ -3,10 +3,9 @@
 > **You build. AI writes.** — Apprends le développement en construisant une vraie app.
 > L'IA écrit le code ; toi tu conçois, tu décides et tu valides. Jamais l'inverse.
 
-**⚠️ Statut : spécification v0.1 — le package n'est PAS encore implémenté.**
-Ce README est le **contrat cible** de l'implémentation (approche README-driven).
-Documentation complète : [`doc/`](doc/) · État d'avancement : [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md)
-
+> **Statut : v0.1 implémentée** — toutes les phases livrées (skill, extension, dashboard, builder,
+> domaines hors-dev), 161 tests verts, E2E réels. Documentation : [`doc/`](doc/) ·
+> Phases : [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md)
 ---
 
 ## Pourquoi
@@ -25,6 +24,10 @@ Remplace `pi-horka-mentor` dont les limites étaient : dépendance dure à Conte
 - **Deck SM-2 global** cross-projets (`~/.learn-build/deck.json`) + niveaux de concepts dérivés (`concepts.json`).
 - **Proactif** : capture tout seul ce que tu as vu/validé/raté (hook `turn_end`) — jamais besoin de le déclencher.
 - **Portable** : marche partout où `pi --mode rpc` marche (T3 Code, Paseo, PandaCode, MonoCode…) et dans tous les modes pi (TUI, print, json, rpc). herdr-app/hc = confort uniquement, jamais une dépendance.
+
+**Hors-dev aussi** : le champ `Domain` de `profile.md` (défaut `software development`) active le
+[lexique de domaine](reference/domain-lexicon.md) — écrire une nouvelle, composer, designer un jeu
+de société : mêmes checkpoints, mêmes cartes SM-2, dans TES mots, jamais du vocabulaire dev imposé.
 
 ## Installation
 
@@ -72,7 +75,7 @@ Détail complet : [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 | `/learnbuild gate on\|off` | Gate mécanique sur les edits (défaut : off) |
 | `/learnbuild mode sidecar\|inline\|light\|off` | Où vit l'apprentissage (défaut : sidecar = dashboard) |
 | `/learnbuild dashboard` | Affiche l'URL (+ auto-open navigateur) |
-| `/learnbuild builder hc\|subagent` | Force l'adaptateur builder (défaut : auto) |
+| `/learnbuild builder auto\|hc\|subagent` | Force l'adaptateur builder (défaut : auto = hc si dispo, sinon subagent) |
 | `/skill:learn-build` | Invocation directe du skill (sans la commande extension) |
 
 ## Le dial (niveaux d'autonomie)
@@ -90,8 +93,8 @@ Détail complet : [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 
 | Niveau | Quand | Comment |
 |---|---|---|
-| 1. **Terminal hc** | `hc` dispo | `hc run --bg --name lb-builder-N pi "<étape>"` → `hc wait` → `git diff` → validation. Pane Herdr si Herdr tourne, sinon CLI. |
-| 2. **Subagent pi bundlé** | hc indispo | Spawn interne `pi --mode json -p --no-session --append-system-prompt builder.md` → process pi isolé → diff → validation. |
+| 1. **Terminal hc** | `hc` dispo | `hc run --bg --name lb-builder-<pid>-N pi -ne "<étape>"` → `hc wait` + `hc read --json` → `git diff` → validation. Pane Herdr si Herdr tourne, sinon CLI. |
+| 2. **Subagent pi bundlé** | hc indispo | Spawn interne `pi --mode json -p --no-session -ne --append-system-prompt <lb-builder>` → process pi isolé → diff → validation. |
 | 3. **Agent principal** | Aucun spawn possible | Il code inline (équivalent au niveau 1 du dial). |
 
 ## Dashboard

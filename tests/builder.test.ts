@@ -147,9 +147,10 @@ test("buildHcRunArgs: structure, labels herdr optionnels, `--` avant pi, step li
   assert.ok(dd > 0, "`--` présent avant le programme");
   assert.equal(args[dd + 1], "pi");
   assert.equal(args[dd + 2], "-ne"); // le builder n'hérite jamais du gate (D26)
+  assert.equal(args[dd + 3], "--"); // audit F4 : fin d'options avant le prompt
   // Vecteur 6 : le texte hostile est UN seul élément argv, jamais éclaté ni shell-évalué.
-  assert.equal(args[dd + 3], hcTaskPrompt(HOSTILE));
-  assert.ok(args[dd + 3].includes("; rm -rf /"));
+  assert.equal(args[dd + 4], hcTaskPrompt(HOSTILE));
+  assert.ok(args[dd + 4].includes("; rm -rf /"));
   assert.ok(!args.some((a) => a === "sh" || a === "-c" || a === "bash"));
   // Sans labels → pas de --label.
   const noLabels = buildHcRunArgs("lb-builder-4", STEP);

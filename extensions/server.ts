@@ -272,8 +272,15 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 	}
 
 	function send(res: http.ServerResponse, status: number, body: unknown, type = "application/json"): void {
+		const headers: Record<string, string> = { "Content-Type": type, "Cache-Control": "no-store" };
+		if (type.startsWith("text/html")) {
+			// Audit release M1: defense in depth — even if a value ever slipped
+			// through escaping, nothing can be fetched from another origin.
+			headers["Content-Security-Policy"] =
+				"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'";
+		}
 		try {
-			res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store" });
+			res.writeHead(status, headers);
 			res.end(type === "application/json" ? JSON.stringify(body) : body);
 		} catch {
 			/* socket already gone */
@@ -351,6 +358,16 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 	}
 
 	async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+		// Audit release M2: DNS-rebinding sends a controlled Host header, so the
+		// Origin==Host check alone is bypassable. Allowlist the Host on EVERY
+		// route before anything else is served.
+		{
+			const port = running?.port ?? opts.getPort();
+			const host = String(req.headers.host ?? "");
+			if (host !== `${HOST}:${port}` && host !== `localhost:${port}`) {
+				return send(res, 403, { error: "forbidden host" });
+			}
+		}
 		let url: URL;
 		try {
 			url = new URL(req.url ?? "/", `http://${HOST}`);
