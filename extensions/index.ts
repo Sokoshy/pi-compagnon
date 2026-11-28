@@ -25,10 +25,15 @@ import {
 } from "./state.ts";
 import { buildRestoreMessage, RESTORE_CUSTOM_TYPE } from "./restore.ts";
 import { loadConfig, saveConfig, type LbConfig } from "./config.ts";
+import { isValidLevel, levelSpec, shapeCheckAddedText } from "./dial.ts";
+import { snapshot as resetSnapshot, reset as resetNotes } from "./reset.ts";
+import fs from "node:fs";
+import { Text as TuiText } from "@earendil-works/pi-tui";
 import { registerQuestionTool, type LbQuestionDetails } from "./question.ts";
 import {
 	registerGate,
 	createGateState,
+	isBashMutating,
 	type GateHandle,
 	MUTATION_BUDGET,
 } from "./gate.ts";
@@ -75,6 +80,91 @@ export default function (pi: ExtensionAPI): void {
 		},
 	};
 	registerGate(pi, gateHandle);
+
+	// Status entries (doc/10 §Phase 2: appendEntry + renderer) — TUI transcript.
+	try {
+		pi.registerEntryRenderer("learnbuild-status", (entry, _options, theme) =>
+			new TuiText(theme.fg("accent", `learnbuild ▸ ${String((entry.data as { text?: string }).text ?? "")}`), 0, 0),
+		);
+	} catch {
+		/* rendering is a nicety */
+	}
+	const appendStatus = (text: string) => {
+		try {
+			pi.appendEntry("learnbuild-status", { text });
+		} catch {
+			/* entry persistence is a nicety */
+		}
+	};
+
+	// ------------------------------------------------------------------
+	// Dial, level ≥ 3 (doc/05): shape-check on top of the approval gate.
+	// The level is the learner's standing decision: neither an approval nor a
+	// /learnbuild ship window lifts it (ship disarms the approval gate, not the
+	// level). At level ≥ 3, code text goes through the text tools; bash that
+	// writes code files is denied — code writes belong to write/edit.
+	// ------------------------------------------------------------------
+	const WRITE_TEXT_TOOLS = new Set(["write", "edit", "replace", "replace_match", "insert"]);
+	const CODE_FILE_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|rb|cs|c|h|cpp|hpp|swift|kt|sql|php)(?=[\s"'`>|;),}]|$)/i;
+	const SHAPE_HINT =
+		"Level 3+: function bodies are yours to write — I provide skeletons, signatures and hints (ask for the hint ladder L0–L4). Change the dial with /learnbuild level <0-5> if you want me to write them.";
+	pi.on("tool_call", async (event) => {
+		try {
+			if (config.level < 3) return undefined;
+			if (!gateState.enabled) return undefined;
+			if (event.toolName === "bash" || event.toolName === "powershell") {
+				// Bash/PowerShell used as a code editor bypasses text-tool
+				// inspection (audit p2b B1/B2, incl. exempted zones): at level ≥ 3
+				// any mutating shell command that names a code file is denied.
+				const command = String((event.input as { command?: unknown }).command ?? "");
+				if (!command || !CODE_FILE_RE.test(command)) return undefined;
+				if (!isBashMutating(command)) return undefined;
+				return {
+					block: true,
+					reason: `${SHAPE_HINT} (Blocked: shell command writes code — use write/edit for code files, or /learnbuild level if this is your decision.)`,
+				};
+			}
+			if (event.toolName === "undo_last_change") {
+				// Audit p2b B6: undo can restore a body written before the level
+				// change. At level ≥ 3 the learner owns history reversals on code.
+				return { block: true, reason: `${SHAPE_HINT} (Blocked: undo could restore reserved code — use /learnbuild level or git yourself.)` };
+			}
+			if (event.toolName === "copy" || event.toolName === "move") {
+				// Audit p2b B6: copy/move can smuggle a body into a code file.
+				const serialized = JSON.stringify(event.input ?? {});
+				if (!CODE_FILE_RE.test(serialized)) return undefined;
+				return { block: true, reason: `${SHAPE_HINT} (Blocked: ${event.toolName} on a code file — restructure via level change if you decide so.)` };
+			}
+			if (!WRITE_TEXT_TOOLS.has(event.toolName)) return undefined;
+			const input = event.input as Record<string, unknown>;
+			const filePath = typeof input.path === "string" ? input.path : "";
+			if (!filePath) return undefined;
+			const dot = filePath.lastIndexOf(".");
+			const ext = dot >= 0 ? filePath.slice(dot).toLowerCase() : "";
+			// Collect the text this call adds (hashline tools + legacy edit shape).
+			const added: string[] = [];
+			const push = (v: unknown) => {
+				if (typeof v === "string") added.push(v);
+			};
+			push(input.content);
+			push(input.text);
+			push(input.replacement);
+			if (Array.isArray(input.edits)) {
+				for (const e of input.edits) {
+					if (e && typeof e === "object") push((e as { newText?: unknown }).newText);
+				}
+			}
+			const addedText = added.join("\n");
+			if (!addedText.trim()) return undefined;
+			const check = shapeCheckAddedText(addedText, ext);
+			if (!check.ok) {
+				return { block: true, reason: check.reason };
+			}
+			return undefined;
+		} catch {
+			return undefined; // learning never blocks the session
+		}
+	});
 
 	// ------------------------------------------------------------------
 	// Tools
@@ -145,7 +235,11 @@ export default function (pi: ExtensionAPI): void {
 	// ------------------------------------------------------------------
 	// Commands (doc/04). Subcommand autocomplete; graceful in every mode.
 	// ------------------------------------------------------------------
-	const SUBCOMMANDS = ["learn", "status", "gate on", "gate off"];
+	const SUBCOMMANDS = [
+		"learn", "status", "gate on", "gate off",
+		"level 0", "level 1", "level 2", "level 3", "level 4", "level 5",
+		"ship", "pause", "resume", "reset",
+	];
 
 	pi.registerCommand("learnbuild", {
 		description: "pi-learn-build: learning mode while the AI writes the code",
@@ -188,7 +282,7 @@ export default function (pi: ExtensionAPI): void {
 									? " · pending decision(s) in progress.md"
 									: "")
 							: "state: none (onboarding will run on /learnbuild learn)",
-						`mode: ${config.mode} · level: ${config.level} · builder: ${config.builder}`,
+						`mode: ${config.mode} · level ${config.level} (${levelSpec(config.level).name}) · builder: ${config.builder}`,
 					];
 					ctx.ui.notify(lines.join("\n"), "info");
 					return;
@@ -208,8 +302,133 @@ export default function (pi: ExtensionAPI): void {
 					return;
 				}
 
+				if (sub === "level") {
+					const raw = Number(rest[0]);
+					if (!Number.isInteger(raw) || !isValidLevel(raw)) {
+						ctx.ui.notify("Usage: /learnbuild level <0-5>", "warning");
+						return;
+					}
+					config.level = raw;
+					// Level 0 ⇔ mode off (doc/05), without breaking pause/resume:
+					// the profile's Learning mode line is untouched here.
+					if (raw === 0 && config.mode !== "off") config.mode = "off";
+					if (raw > 0 && config.mode === "off") config.mode = "sidecar";
+					saveConfig(config);
+					const spec = levelSpec(raw);
+					appendStatus(`level ${raw} — ${spec.name}: AI writes: ${spec.aiWrites}; you write: ${spec.humanWrites}`);
+					ctx.ui.notify(
+						`Autonomy level ${raw} — ${spec.name}.\nAI writes: ${spec.aiWrites}\nYou write: ${spec.humanWrites}\nApplies from the next decision on.`,
+						"info",
+					);
+					return;
+				}
+
+				if (sub === "ship") {
+					// /learnbuild ship [min] <raison> — reason mandatory, never questioned.
+					let minutes = 10;
+					let reason = "";
+					if (rest.length >= 2 && /^\d+$/.test(rest[0])) {
+						minutes = Number(rest[0]) || 10;
+						reason = rest.slice(1).join(" ");
+					} else {
+						reason = rest.join(" ");
+					}
+					if (!reason.trim()) {
+						ctx.ui.notify("Usage: /learnbuild ship [min] <reason> — the reason is required (and never questioned).", "warning");
+						return;
+					}
+					gateHandle.ship(minutes, reason);
+					appendStatus(`ship ${minutes} min — ${reason}`);
+					ctx.ui.notify(
+						`Gate disarmed for ${minutes} min (reason recorded: "${reason}"). It re-arms automatically.`,
+						"info",
+					);
+					return;
+				}
+
+				if (sub === "pause" || sub === "resume") {
+					const stateDir = discoverStateDir(ctx.cwd);
+					const profile = stateDir ? path.join(stateDir.dir, "profile.md") : null;
+					if (!profile || !fs.existsSync(profile)) {
+						ctx.ui.notify("No learner profile in this project — run /learnbuild learn first.", "warning");
+						return;
+					}
+					const paused = sub === "pause";
+					const updated = setLearningModeLine(profile, paused ? "paused" : "active");
+					if (!updated) {
+						ctx.ui.notify("learnbuild: could not update profile.md (session continues).", "error");
+						return;
+					}
+					appendStatus(sub === "pause" ? "learning paused" : "learning resumed");
+					if (paused) {
+						ctx.ui.notify("Learning mode: paused — no more checkpoints; I work normally. Notes and deck are kept.", "info");
+					} else {
+						ctx.ui.notify("Learning mode: active — resuming. Any checkpoint pending at pause time is re-presented (pausing never approved anything).", "info");
+						try {
+							pi.sendMessage({
+								customType: "learnbuild-resume",
+								content: "Learning was resumed. Re-read progress.md for pending decisions and re-present any pending checkpoint in full before coding: pausing or resuming is not approval.",
+								display: false,
+							});
+						} catch {
+							/* context note is best-effort */
+						}
+					}
+					return;
+				}
+
+				if (sub === "reset") {
+					const snap = resetSnapshot(ctx.cwd);
+					if (!snap.state || Object.keys(snap.notes).length === 0) {
+						ctx.ui.notify("No learning notes to reset in this project.", "warning");
+						return;
+					}
+					if (!ctx.hasUI) {
+						ctx.ui.notify("The reset needs an interactive confirmation — run /learnbuild reset in an interactive session.", "warning");
+						return;
+					}
+					const fileList = Object.keys(snap.notes).join(", ");
+					let confirmed = false;
+					try {
+						const choice = await ctx.ui.select(
+							"Reset learning notes?",
+							["Cancel", "Reset learning"],
+							{ blockedKind: "permission" },
+						);
+						confirmed = choice === "Reset learning";
+					} catch {
+						confirmed = false;
+					}
+					if (!confirmed) {
+						ctx.ui.notify("Reset cancelled — nothing was touched.", "info");
+						return;
+					}
+					let result: ReturnType<typeof resetNotes>;
+					try {
+						result = resetNotes(ctx.cwd, snap.fingerprint ?? undefined);
+					} catch (error) {
+						result = { status: "failed", error: error instanceof Error ? error.message : String(error) } as ReturnType<typeof resetNotes>;
+					}
+					const r = result as { status: string; backupDir?: string; error?: string };
+					if (r.status === "done") {
+						appendStatus("learning notes reset (backup kept)");
+						ctx.ui.notify(
+							"Learning notes reset — onboarding restarts from scratch (profile, progress, project-map). Backups kept in .vibe-wise/backups/. The global deck is untouched.",
+							"info",
+						);
+					} else if (r.status === "stale") {
+						ctx.ui.notify("The notes changed since the preview — preview and confirm again; nothing was reset.", "warning");
+					} else {
+						ctx.ui.notify(
+							`Reset failed: ${r.error ?? "unknown error"}${r.backupDir ? ` — full backup kept at ${r.backupDir}` : " — notes untouched"}`,
+							"error",
+						);
+					}
+					return;
+				}
+
 				ctx.ui.notify(
-					"Usage: /learnbuild learn [task] · status · gate on|off",
+					"Usage: /learnbuild learn [task] · status · gate on|off · level <0-5> · ship [min] <reason> · pause · resume · reset",
 					"warning",
 				);
 			} catch {
@@ -223,3 +442,25 @@ export default function (pi: ExtensionAPI): void {
 	});
 }
 
+/**
+ * Update (or insert, near the top) the `Learning mode:` line of profile.md
+ * in place. Returns false on any failure — never throws into a command.
+ */
+function setLearningModeLine(profilePath: string, mode: "active" | "paused"): boolean {
+	try {
+		const text = fs.readFileSync(profilePath, "utf8");
+		const line = `Learning mode: ${mode}`;
+		const re = /^Learning mode:.*$/im;
+		if (re.test(text)) {
+			fs.writeFileSync(profilePath, text.replace(re, line), "utf8");
+			return true;
+		}
+		const lines = text.split("\n");
+		const insertAt = Math.min(lines.length, 3);
+		lines.splice(insertAt, 0, line, "");
+		fs.writeFileSync(profilePath, lines.join("\n"), "utf8");
+		return true;
+	} catch {
+		return false;
+	}
+}

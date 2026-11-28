@@ -92,3 +92,29 @@ rapport final si elles changent un comportement documenté.
   réalité du gate), doc/02 (TUI custom d'abord). Divergences restantes
   (deny reason EN vs exemple FR, `make test` FP, mention hard links)
   traitées à la release.
+
+## Phase 2 (dial, ship, pause/resume, reset)
+
+- **D19 — levels embarqués** : pas de fichier levels.json séparé ;
+  `dial.ts` embarque LEVELS (typé) + l'exporte (doc/09 mentionne
+  levels.json dans le commentaire de dial.ts ; l'arborescence ne le
+  liste pas).
+- **D20 — arbitrage audit p2b** :
+  - B5 : **ship ne lève PAS la protection de niveau** (le dial = choix
+    durable de l'apprenant ; ship = échappatoire du gate d'approbation
+    seulement). Wiring corrigé + test composedDecide aligné.
+  - B1/B2 : à niveau ≥ 3, toute bash mutante mentionnant un fichier de
+    code → deny (le code passe par write/edit) — ferme l'éditeur-bash et
+    les zones exemptées ; FP assumés (git add/rm de fichiers code à
+    niveau 3 → ship ou level).
+  - B6 : copy/move sur fichiers de code et undo_last_change → deny à
+    niveau ≥ 3 (FP assumés, échappatoires ship/level).
+  - B7 : un write deny par le shape-check consomme 1 budget (ordre des
+    handlers pi) — fail-closed, documenté, pas de fix.
+- **D21 — reset en TUI/print** : confirmation via ui.select (Cancel /
+  Reset learning) ; headless (print/json) sans UI → refus explicite avec
+  message (doc/03 : « confirmation obligatoire »).
+- E2E phase 2 : level 3 → shape-deny malgré approbation (« Detected 7
+  statements ») ; ship 5 « test fix » → écriture permise ; level 1
+  restauré ; pause/resume → ligne Learning mode du profil ; reset →
+  templates frais + backup reset-ISO complet + deck global intact.
