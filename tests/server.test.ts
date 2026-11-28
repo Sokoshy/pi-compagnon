@@ -61,3 +61,23 @@ test("audit F7: corps JSON coupé AU MILIEU d'un caractère UTF-8 → parsé qua
 	dash.stop();
 	fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("audit n°3 F4: un POST avorté (Content-Length, demi-corps, close) ne laisse rien en suspens", async () => {
+	const dir = tmpDeckDir();
+	const dash = createDashboard({ getDeckDir: () => dir, getPort: () => 4921, getPage: () => PAGE });
+	const url = await dash.start();
+	const port = Number(new URL(url).port);
+	// avorté : Content-Length annonce 50, on envoie 10 puis on ferme proprement
+	const aborted = net.connect(port, "127.0.0.1");
+	await new Promise((res) => aborted.on("connect", res));
+	aborted.write(`POST /api/answer HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: 50\r\n\r\n{"quiz`);
+	aborted.end(); // close PROPRE du côté client (FIN), sans error
+	// « finish » = l'écriture est partie ; le serveur, lui, n'a jamais de `end`
+	// HTTP — c'est exactement le cas F4 (frame async en suspens côté serveur).
+	await new Promise((res) => aborted.on("finish", res));
+	// le serveur doit répondre normalement juste après
+	const after = await fetch(`http://127.0.0.1:${port}/api/health`);
+	assert.equal(after.status, 200, "le serveur survit à la requête avortée");
+	dash.stop();
+	fs.rmSync(dir, { recursive: true, force: true });
+});

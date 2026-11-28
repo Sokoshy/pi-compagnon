@@ -42,6 +42,7 @@ import {
   SHAPE_MAX_STATEMENTS,
   levelSpec,
   levelZeroIsModeOff,
+  syncLevelMode,
   isValidLevel,
   shapeCheckAddedText,
 } from "../extensions/dial.ts";
@@ -871,4 +872,77 @@ test("audit F1: les vrais fd-dup restent non mutants (non-régression)", () => {
 		assert.equal(analyzeBashCommand(c).mutating, false, `ne doit pas être mutante : ${c}`);
 	}
 	assert.equal(analyzeBashCommand("echo hi &> /etc/x").mutating, true); // &> fichier
+});
+
+// ---------------------------------------------------------------------------
+// Audit externe n°3 F1 : l'exemption de chemins doit être prouvée SEGMENT PAR
+// SEGMENT. Un redirect exempt ne blanchit ni un mot mutant du même segment,
+// ni un `rm` d'un autre segment (pool de cibles interdit).
+// ---------------------------------------------------------------------------
+
+test("audit n°3 F1: un redirect exempt ne blanchit JAMAIS un mot mutant", () => {
+	for (const cmd of [
+		"rm -rf /tmp/important > .vibe-wise/log.txt",
+		"rm -rf /tmp/important 2> .vibe-wise/err.txt",
+		"rm /tmp/a /tmp/b > .vibe-wise/l",
+		"rm -rf /tmp/important > .vibe-wise/l; echo ok",
+		"echo x > .vibe-wise/l; rm -rf /tmp/important",
+		"echo x > .vibe-wise/l && rm -rf /tmp/important",
+		"mv /tmp/important .vibe-wise/stolen",
+		"cp /etc/passwd .vibe-wise/stolen",
+		"rsync /tmp/important .vibe-wise/stolen",
+	]) {
+		const st = armedGate();
+		const r = decide(st, "bash", { command: cmd }, { cwd: CWD, pkgDir: PKG_DIR, now: NOW });
+		assert.equal(r.block, true, `doit être bloqué : ${cmd}`);
+		assert.equal(st.budget, 0, "aucun budget dépensé");
+	}
+});
+
+test("audit n°3 F1: les exemptions légitimes tiennent (redirect pur, intra-zone)", () => {
+	for (const cmd of [
+		"echo hi > .vibe-wise/notes.md", // exemption d'origine
+		"echo a > .vibe-wise/x; echo b > .vibe-wise/y", // compound tout-exempt
+		"rm .vibe-wise/old.md", // cohérence nouvelle : rm DANS la zone
+		"mkdir .vibe-wise/sub",
+		"touch .vibe-wise/f",
+		"mv .vibe-wise/a .vibe-wise/b", // sources ET destination intra-zone
+		"chmod 755 .vibe-wise/f",
+		"curl http://example.com -o .vibe-wise/x",
+	]) {
+		const st = armedGate();
+		const r = decide(st, "bash", { command: cmd }, { cwd: CWD, pkgDir: PKG_DIR, now: NOW });
+		assert.equal(r.block, false, `doit passer sans budget : ${cmd}`);
+		assert.equal(st.budget, 0);
+	}
+});
+
+test("audit n°3 F3: syncLevelMode — le réglage posé gagne, l'autre suit", () => {
+	// winner "level" : le mode suit le niveau
+	let c = { level: 0, mode: "sidecar" };
+	syncLevelMode(c, "level");
+	assert.deepEqual(c, { level: 0, mode: "off" });
+	c = { level: 3, mode: "off" };
+	syncLevelMode(c, "level");
+	assert.deepEqual(c, { level: 3, mode: "sidecar" });
+	c = { level: 2, mode: "inline" }; // paire déjà cohérente → inchangée
+	syncLevelMode(c, "level");
+	assert.deepEqual(c, { level: 2, mode: "inline" });
+	// winner "mode" : le niveau suit le mode
+	c = { level: 0, mode: "inline" };
+	syncLevelMode(c, "mode");
+	assert.deepEqual(c, { level: 1, mode: "inline" });
+	c = { level: 2, mode: "off" };
+	syncLevelMode(c, "mode");
+	assert.deepEqual(c, { level: 0, mode: "off" });
+	c = { level: 2, mode: "light" };
+	syncLevelMode(c, "mode");
+	assert.deepEqual(c, { level: 2, mode: "light" });
+	// l'invariant tient après chaque repair
+	for (const [l, m] of [[0, "off"], [1, "sidecar"], [5, "inline"]] as const) {
+		const p = { level: l, mode: m };
+		syncLevelMode(p, "level");
+		syncLevelMode(p, "mode");
+		assert.ok(levelZeroIsModeOff(p.level, p.mode), `paire cohérente ${l}/${m}`);
+	}
 });

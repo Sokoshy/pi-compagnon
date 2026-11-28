@@ -53,7 +53,7 @@
  *   deterministic tests; the production callers use `Date.now()`.
  */
 
-import { loadDeck, saveDeck, withDeckLock } from "./deck.ts";
+import { loadDeck, saveDeck, withDeckLock, logActivity, dayKey } from "./deck.ts";
 import type { ActivityEntry, DeckData, Lesson, Quiz } from "./deck.ts";
 
 // ===========================================================================
@@ -71,8 +71,6 @@ const MUTATION_TOOLS: ReadonlySet<string> = new Set([
   "move",
 ]);
 
-/** Same cap as `deck.ts`'s private ACTIVITY_CAP (5000 entries, lwc). */
-const ACTIVITY_CAP = 5000;
 
 /** `activity[].kind` for a successful file mutation (doc/06 §Progress). */
 export const MUTATION_ACTIVITY_KIND = "mutation";
@@ -207,18 +205,6 @@ export interface CaptureResult {
   lessonTouched: string | null;
 }
 
-/** UTC day key, as `deck.ts`: streaks and charts are timezone-stable. */
-function dayKey(now: number): string {
-  return new Date(now).toISOString().slice(0, 10);
-}
-
-/** `deck.ts`'s private `logActivity`, mirrored (5000-entry cap included). */
-function logMutation(db: DeckData, now: number): void {
-  const entry: ActivityEntry = { at: now, day: dayKey(now), kind: MUTATION_ACTIVITY_KIND };
-  db.activity.push(entry);
-  if (db.activity.length > ACTIVITY_CAP) db.activity = db.activity.slice(-ACTIVITY_CAP);
-}
-
 /** Newest lesson still in progress (done lessons are not live for an approval). */
 function newestLiveLesson(db: DeckData): Lesson | null {
   let best: Lesson | null = null;
@@ -265,7 +251,7 @@ export function flushCapture(deckDir: string, input: CaptureInput): CaptureResul
     let changed = false;
 
     for (let i = 0; i < mutations.length; i += 1) {
-      logMutation(db, now);
+      logActivity(db, MUTATION_ACTIVITY_KIND, now);
       changed = true;
     }
 

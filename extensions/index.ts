@@ -25,7 +25,7 @@ import {
 } from "./state.ts";
 import { buildRestoreMessage, RESTORE_CUSTOM_TYPE, readShakyConcepts } from "./restore.ts";
 import { loadConfig, saveConfig, type LbConfig } from "./config.ts";
-import { isValidLevel, levelSpec, shapeCheckAddedText } from "./dial.ts";
+import { isValidLevel, levelSpec, shapeCheckAddedText, syncLevelMode } from "./dial.ts";
 import { snapshot as resetSnapshot, reset as resetNotes } from "./reset.ts";
 import fs from "node:fs";
 import { Text as TuiText } from "@earendil-works/pi-tui";
@@ -134,9 +134,6 @@ export default function (pi: ExtensionAPI): void {
 			}
 			gateState.budget = 0;
 			config.gate = enabled ? "on" : "off";
-			saveConfig(config);
-		},
-		persist() {
 			saveConfig(config);
 		},
 	};
@@ -706,8 +703,7 @@ export default function (pi: ExtensionAPI): void {
 					config.level = raw;
 					// Level 0 ⇔ mode off (doc/05), without breaking pause/resume:
 					// the profile's Learning mode line is untouched here.
-					if (raw === 0 && config.mode !== "off") config.mode = "off";
-					if (raw > 0 && config.mode === "off") config.mode = "sidecar";
+					syncLevelMode(config, "level"); // audit n°3 F3 : la règle vit dans dial.ts
 					saveConfig(config);
 					const spec = levelSpec(raw);
 					appendStatus(`level ${raw} — ${spec.name}: AI writes: ${spec.aiWrites}; you write: ${spec.humanWrites}`);
@@ -839,8 +835,7 @@ export default function (pi: ExtensionAPI): void {
 						return;
 					}
 					config.mode = value;
-					if (value === "off" && config.level !== 0) config.level = 0; // mode off ⇔ level 0 (doc/05)
-					if (value !== "off" && config.level === 0) config.level = 1;
+					syncLevelMode(config, "mode"); // mode off ⇔ level 0 (doc/05) — audit n°3 F3
 					saveConfig(config);
 					appendStatus(`mode ${value}`);
 					ctx.ui.notify(

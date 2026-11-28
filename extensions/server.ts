@@ -317,9 +317,10 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 				}
 			});
 			req.on("error", () => resolve({ ok: false, tooLarge }));
-			req.on("close", () => {
-				if (tooLarge) resolve({ ok: false, tooLarge: true });
-			});
+			// Audit externe n°3 (F4) : un client qui ferme proprement en pleine
+			// body déclenche `close` sans `end` ni `error` — résoudre quand
+			// même (frame async suspendue sinon). Double resolve: sans effet.
+			req.on("close", () => resolve({ ok: false, tooLarge: tooLarge }));
 		});
 	}
 

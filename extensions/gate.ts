@@ -308,6 +308,14 @@ export interface BashAnalysis {
   /** cibles d'écriture détectées (redirections, tee, dest cp/mv/…) — best effort */
   targets: string[];
   detail: string;
+  /**
+   * Audit externe n°3 (F1) : pour CHAQUE segment mutant, SES propres cibles.
+   * L'exemption de chemins doit être prouvée segment par segment — un redirect
+   * exempt ne peut pas blanchir un `rm` d'un autre segment, ni un mot mutant.
+   */
+  mutatingSegments: string[][];
+  /** interne : marque du segment en cours (remise à zéro à chaque flush) */
+  segmentMutating: boolean;
 }
 
 const SIMPLE_MUTATING: ReadonlySet<string> = new Set([
@@ -315,6 +323,14 @@ const SIMPLE_MUTATING: ReadonlySet<string> = new Set([
   "chgrp", "setfacl", "ln", "truncate", "shred", "dd", "tee", "install", "rsync",
   "make", "gmake", "ninja", "eval", "npx",
 ]);
+
+/** Commandes dont les args non-flag sont des CHEMINS opérés (audit n°3 F1). */
+const FILE_ARG_CMDS: ReadonlySet<string> = new Set([
+  "rm", "rmdir", "mkdir", "mkfifo", "mknod", "touch", "truncate", "shred",
+]);
+
+/** chmod et amis : premier opérande = mode/owner, le reste = chemins (F1). */
+const MODE_ARG_CMDS: ReadonlySet<string> = new Set(["chmod", "chown", "chgrp", "setfacl"]);
 
 const PREFIX_WRAPPERS: ReadonlySet<string> = new Set([
   "sudo", "command", "exec", "env", "nice", "nohup", "stdbuf", "time", "ionice",
@@ -418,6 +434,7 @@ function truncate(s: string, max: number): string {
 
 function mark(scan: BashAnalysis, detail: string): void {
   scan.mutating = true;
+  scan.segmentMutating = true;
   if (!scan.detail) scan.detail = detail;
 }
 
@@ -645,8 +662,21 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
         args.some((a) => a.startsWith("-") && !a.startsWith("--") && a.slice(1).includes("d"));
       for (const t of isD ? nonOpts : nonOpts.slice(1)) scan.targets.push(t);
     } else if (cmd === "cp" || cmd === "mv" || cmd === "rsync") {
+      // Audit n°3 F1 : les SOURCES comptent — `mv /tmp/x .vibe-wise/y` détruit
+      // un chemin hors zone même si la destination est exempte.
+      const nonOpts = args.filter((a) => !a.startsWith("-"));
+      for (const src of nonOpts.slice(0, -1)) scan.targets.push(src);
       const last = lastNonOption(args);
       if (last) scan.targets.push(last);
+    } else if (FILE_ARG_CMDS.has(cmd)) {
+      // F1 : les chemins opérés (rm/mkdir/touch/…) sont des cibles à part
+      // entière — `rm .vibe-wise/old.md` est exempté, `rm /tmp/x` ne l'est pas.
+      for (const a of args) if (!a.startsWith("-")) scan.targets.push(a);
+    } else if (MODE_ARG_CMDS.has(cmd)) {
+      // chmod/chown/… : le premier opérande non-flag est un mode/owner,
+      // le reste sont des chemins.
+      const nonOpts = args.filter((a) => !a.startsWith("-"));
+      for (const a of nonOpts.slice(1)) scan.targets.push(a);
     }
     return;
   }
@@ -889,9 +919,18 @@ function scanCommand(cmd: string, scan: BashAnalysis, depth: number): void {
   const pendingHeredocs: { delim: string; stripTabs: boolean }[] = [];
 
   const pushWord = () => { if (hasWord) { words.push(word); word = ""; hasWord = false; } };
+  // Audit externe n°3 (F1) : frontière d'attribution — les cibles poussées
+  // depuis le dernier flush appartiennent au segment qui se termine.
+  let targetsMark = 0;
   const flushSegment = (afterPipe: boolean) => {
     pushWord();
+    // Les marks peuvent venir du niveau CHAR (redirections lues pendant
+    // l'accumulation) comme de analyzeSegment : on lit le flag APRÈS
+    // l'analyse, on le remet à zéro pour le segment suivant.
     analyzeSegment(words, inPipeline, scan, depth);
+    if (scan.segmentMutating) scan.mutatingSegments.push(scan.targets.slice(targetsMark));
+    targetsMark = scan.targets.length;
+    scan.segmentMutating = false;
     words = [];
     inPipeline = afterPipe;
   };
@@ -986,7 +1025,7 @@ function scanCommand(cmd: string, scan: BashAnalysis, depth: number): void {
 
 /** Analyse complète d'une commande bash (segments analysés un par un). */
 export function analyzeBashCommand(command: string): BashAnalysis {
-  const scan: BashAnalysis = { mutating: false, targets: [], detail: "" };
+  const scan: BashAnalysis = { mutating: false, targets: [], detail: "", mutatingSegments: [], segmentMutating: false };
   try {
     scanCommand(String(command ?? ""), scan, 0);
   } catch (e) {
@@ -1085,9 +1124,13 @@ function decideInner(
     if (command.trim() === "") return { block: false };
     const a = analyzeBashCommand(command);
     if (!a.mutating) return { block: false };
-    if (a.targets.length > 0 && a.targets.every((t) => isPathExempt(t, ctx.cwd, ctx.pkgDir))) {
-      return { block: false }; // toutes les cibles sont dans une zone exemptée
-    }
+    // Audit externe n°3 (F1) : CHAQUE segment mutant doit prouver SES cibles
+    // exemptées. Avant, les cibles de tous les segments étaient mises en commun :
+    // `rm -rf /x > .vibe-wise/l` et `echo > .vibe-wise/l; rm -rf /x` passaient
+    // le gate armé (le redirect exempt blanchissait le mot mutant).
+    const exemptAll = a.mutatingSegments.length > 0 &&
+      a.mutatingSegments.every((ts) => ts.length > 0 && ts.every((t) => isPathExempt(t, ctx.cwd, ctx.pkgDir)));
+    if (exemptAll) return { block: false }; // toutes les cibles de tous les segments mutants sont exemptées
     const detail = `${a.detail ? a.detail + " — " : ""}${truncate(command, 200)}`;
     return mutationGate(state, toolName, detail);
   }
@@ -1114,8 +1157,6 @@ export interface GateHandle {
   approveStep(): void;
   ship(minutes: number, reason: string): void;
   setEnabled(b: boolean): void;
-  /** re-sauvegarde config.gate via saveConfig (jamais de throw) */
-  persist(): void;
 }
 
 /**

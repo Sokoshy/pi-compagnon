@@ -134,11 +134,33 @@ export function levelSpec(n: number): LevelSpec {
  * rien → false (l'appelant garde la paire telle quelle).
  */
 export function levelZeroIsModeOff(level: number, mode: string): boolean {
+
+
   if (!isValidLevel(level)) return false;
   if (typeof mode !== "string") return false;
   const off = mode.trim().toLowerCase() === "off";
   return level === 0 ? off : !off;
 }
+/**
+ * RÉPARE la paire {level, mode} après qu'un des deux réglages a changé
+ * (audit externe n°3, finding 3 : la règle vivait en double dans les
+ * handlers /learnbuild level et /learnbuild mode — source de dérive).
+ * L'invariant est celui de `levelZeroIsModeOff` : niveau 0 ⇔ mode off.
+ * `winner` = le réglage que l'utilisateur vient de poser ; l'autre suit :
+ * - "level" : level 0 → mode "off" ; level > 0 sur mode off → "sidecar" ;
+ * - "mode"  : mode "off" → level 0 ; mode enseignant sur level 0 → level 1.
+ * Pure : mute l'objet reçu, ne touche à rien d'autre (ni pause/resume).
+ */
+export function syncLevelMode(cfg: { level: number; mode: string }, winner: "level" | "mode"): void {
+  if (winner === "level") {
+    if (cfg.level === 0) cfg.mode = "off";
+    else if (cfg.mode === "off") cfg.mode = "sidecar";
+  } else {
+    if (cfg.mode === "off") cfg.level = 0;
+    else if (cfg.level === 0) cfg.level = 1;
+  }
+}
+
 
 // ===========================================================================
 // 2. Shape-check (niveaux ≥ 3)

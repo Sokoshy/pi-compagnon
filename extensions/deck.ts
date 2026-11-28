@@ -102,7 +102,8 @@ export type Grade = "again" | "hard" | "good" | "easy";
 export type QuizSource = "agent" | "dashboard";
 
 const GRADES: Record<Grade, number> = { again: 0, hard: 1, good: 2, easy: 3 };
-const ACTIVITY_CAP = 5000;
+/** Cap du journal d'activité (lwc). Exporté : capture.ts n'a plus de miroir (audit n°3 F6). */
+export const ACTIVITY_CAP = 5000;
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -653,11 +654,13 @@ function newId(prefix: string): string {
 }
 
 /** UTC day key, as lwc: streaks and charts are timezone-stable. */
-function dayKey(now: number): string {
+/** Clé de jour UTC — streaks et graphes stables par fuseau. Exporté (F6). */
+export function dayKey(now: number): string {
   return new Date(now).toISOString().slice(0, 10);
 }
 
-function logActivity(db: DeckData, kind: string, now: number): void {
+/** Journalise une entrée d'activité (cap 5000). Exporté (F6). */
+export function logActivity(db: DeckData, kind: string, now: number): void {
   db.activity.push({ at: now, day: dayKey(now), kind });
   if (db.activity.length > ACTIVITY_CAP) db.activity = db.activity.slice(-ACTIVITY_CAP);
 }
