@@ -11,7 +11,7 @@
  *  1. preview + cancel touch nothing
  *  2. reset backs up only the notes and restarts onboarding
  *  3. nested directory + legacy state
- *  4. `.vibe-wise` preferred, legacy untouched
+ *  4. `.compagnon` preferred, legacy untouched
  *  5. nearest state; worktree / nested repo boundaries
  *  6. without git, the parent's notes are never reset
  *  7. no state / empty state create nothing
@@ -51,7 +51,7 @@ const PKG_DIR = path.resolve(import.meta.dirname, "..");
 
 /** Fresh temp root (realpath, so `/tmp` vs `/private/tmp` never bites). */
 function tempRoot(t: TestContext): string {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lb-reset-test-")));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-reset-test-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -136,7 +136,7 @@ test("snapshot: no state → empty snapshot; notes → stable fingerprint; non-r
   const dir = project(root);
   assert.deepEqual(snapshot(dir), { state: null, notes: {}, fingerprint: null });
 
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   const originals = writeNotes(state);
   const first = snapshot(dir);
   assert.equal(first.state, state);
@@ -156,8 +156,8 @@ test("snapshot: no state → empty snapshot; notes → stable fingerprint; non-r
 test("reset: backupsDir is <state>/backups and a bad cwd throws", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  writeNotes(path.join(dir, ".vibe-wise"));
-  assert.equal(backupsDir(path.join(dir, ".vibe-wise")), path.join(dir, ".vibe-wise", "backups"));
+  writeNotes(path.join(dir, ".compagnon"));
+  assert.equal(backupsDir(path.join(dir, ".compagnon")), path.join(dir, ".compagnon", "backups"));
   assert.throws(() => reset("relative/path"), /absolute/);
   assert.throws(() => reset(path.join(root, "missing")), /absolute/);
   const file = path.join(root, "file.txt");
@@ -172,7 +172,7 @@ test("reset: backupsDir is <state>/backups and a bad cwd throws", (t) => {
 test("1. preview and cancel leave the notes untouched", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   const originals = writeNotes(state);
 
   const preview = asPreview(reset(dir));
@@ -192,7 +192,7 @@ test("1. preview and cancel leave the notes untouched", (t) => {
 test("1b. no confirmation at all (undefined or null) never resets", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   const originals = writeNotes(state);
 
   for (const confirmation of [undefined, null] as unknown[]) {
@@ -210,13 +210,13 @@ test("1b. no confirmation at all (undefined or null) never resets", (t) => {
 test("2. reset backs up only the notes and restarts onboarding", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   const originals = writeNotes(state);
   fs.writeFileSync(path.join(dir, "app.py"), "important source\n");
   fs.writeFileSync(path.join(state, "custom.md"), "keep this\n");
 
   const sibling = project(root, "another-project");
-  const siblingState = path.join(sibling, ".vibe-wise");
+  const siblingState = path.join(sibling, ".compagnon");
   const siblingOriginals = writeNotes(siblingState);
 
   const result = confirm(dir);
@@ -263,13 +263,13 @@ test("3. nested directory and legacy notes", (t) => {
   const result = confirm(nested);
   assert.equal(result.status, "done");
   assertOriginals(result.backupDir as string, originals);
-  assert.equal(fs.existsSync(path.join(dir, ".vibe-wise")), false);
+  assert.equal(fs.existsSync(path.join(dir, ".compagnon")), false);
 });
 
 test("4. the preferred state resets without touching the legacy one", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   writeNotes(state);
   const legacy = path.join(dir, ".sensible-vibes");
   const legacyOriginals = writeNotes(legacy);
@@ -283,7 +283,7 @@ test("4. the preferred state resets without touching the legacy one", (t) => {
 test("5. nearest state wins; nested repo and worktree boundaries stop discovery", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const parentState = path.join(dir, ".vibe-wise");
+  const parentState = path.join(dir, ".compagnon");
   const parentOriginals = writeNotes(parentState);
 
   const nested = path.join(dir, "package");
@@ -307,7 +307,7 @@ test("6. without git, the parent's notes are never reset", (t) => {
   const root = tempRoot(t);
   const parent = path.join(root, "documents");
   fs.mkdirSync(parent);
-  const state = path.join(parent, ".vibe-wise");
+  const state = path.join(parent, ".compagnon");
   const originals = writeNotes(state);
 
   const plain = path.join(parent, "plain-project");
@@ -327,7 +327,7 @@ test("7. no state and empty state do not create files", (t) => {
   assert.equal(asPreview(reset(dir)).status, "no_notes");
   assert.deepEqual(fs.readdirSync(dir), [".git"]);
 
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   fs.mkdirSync(state);
   const preview = asPreview(reset(dir));
   assert.equal(preview.status, "no_notes");
@@ -339,7 +339,7 @@ test("7. no state and empty state do not create files", (t) => {
 test("8. partial state and repeated resets preserve each backup", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   const originals = writeNotes(state);
   fs.rmSync(path.join(state, "progress.md"));
   fs.rmSync(path.join(state, "project-map.md"));
@@ -365,7 +365,7 @@ test("8. partial state and repeated resets preserve each backup", (t) => {
 test("9. a stale confirmation is rejected before any write", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   writeNotes(state);
 
   const token = asPreview(reset(dir)).fingerprint as string;
@@ -381,11 +381,11 @@ test("9. a stale confirmation is rejected before any write", (t) => {
 test("10. a confirmation cannot target a different project", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  writeNotes(path.join(dir, ".vibe-wise"));
+  writeNotes(path.join(dir, ".compagnon"));
   const token = asPreview(reset(dir)).fingerprint as string;
 
   const other = project(root, "another-project");
-  const otherState = path.join(other, ".vibe-wise");
+  const otherState = path.join(other, ".compagnon");
   const otherOriginals = writeNotes(otherState);
 
   const result = asResult(reset(other, token));
@@ -404,7 +404,7 @@ test("11. a symlinked state is not followed", (t) => {
   const outside = path.join(root, "outside");
   fs.mkdirSync(outside);
   const outsideOriginals = writeNotes(path.join(outside, "notes"));
-  fs.symlinkSync(path.join(outside, "notes"), path.join(dir, ".vibe-wise"), "dir");
+  fs.symlinkSync(path.join(outside, "notes"), path.join(dir, ".compagnon"), "dir");
 
   const preview = asPreview(reset(dir));
   assert.equal(preview.status, "no_notes");
@@ -414,7 +414,7 @@ test("11. a symlinked state is not followed", (t) => {
 test("12. non-regular notes are rejected", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   writeNotes(state);
 
   const profile = path.join(state, "profile.md");
@@ -431,7 +431,7 @@ test("12. non-regular notes are rejected", (t) => {
 test("13. a symlinked backup directory is rejected before the notes change", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   const originals = writeNotes(state);
   const outside = path.join(root, "outside");
   fs.mkdirSync(outside);
@@ -451,7 +451,7 @@ test("13. a symlinked backup directory is rejected before the notes change", (t)
 test("14. a failed backup does not modify the active notes", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   const originals = writeNotes(state);
 
   const preview = asPreview(reset(dir));
@@ -482,7 +482,7 @@ test("14. a failed backup does not modify the active notes", (t) => {
 test("15. a failed replacement keeps the complete backup and reports the failure", (t) => {
   const root = tempRoot(t);
   const dir = project(root);
-  const state = path.join(dir, ".vibe-wise");
+  const state = path.join(dir, ".compagnon");
   const originals = writeNotes(state);
 
   const preview = asPreview(reset(dir));

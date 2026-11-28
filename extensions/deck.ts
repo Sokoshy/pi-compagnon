@@ -5,7 +5,7 @@
  * (c) 2026 Khalid Baba, see THIRD-PARTY-NOTICES.md), minus the parts pi owns
  * elsewhere, plus the one thing doc/06 adds on top: `concepts.json`.
  *
- * Owns `~/.learn-build/deck.json` — ONE deck for every project (doc/03
+ * Owns `~/.compagnon/deck.json` — ONE deck for every project (doc/03
  * §Deux emplacements, doc/06 §Deck SM-2 global): lessons, flashcards, quizzes,
  * activity. Quizzes are always graded here (`answerQuiz`), whether the answer
  * came from the chat (`source: "agent"`) or the local dashboard
@@ -24,16 +24,16 @@
  * Contract: doc/06-DASHBOARD-ET-SM2.md EN ENTIER (§Deck, §concepts),
  * doc/03 §Deux emplacements, doc/09 (deck.ts is pure, tested).
  * Constraints (doc/09): pure — `node:*` built-ins plus the relative
- * `./config.ts` (`learnBuildDir()`); no pi/TypeBox import, no side effect at
+ * `./config.ts` (`compagnonDir()`); no pi/TypeBox import, no side effect at
  * import time, no LLM. Erasable-only TypeScript.
  *
  * Deliberate decisions (proposed as D22 in tasks/decisions.md; doc/06 read by
  * function):
  * - **`dir` is an explicit parameter** (first for mutators, optional and
- *   defaulting to `learnBuildDir()` for `deckFilePath`/`loadDeck`/`saveDeck`),
+ *   defaulting to `compagnonDir()` for `deckFilePath`/`loadDeck`/`saveDeck`),
  *   never `process.env.LEARN_HOME`: our settings live in `config.json`
  *   (config.ts, D13). Tests inject `fs.mkdtempSync(...)`, so the real
- *   `~/.learn-build/` is never touched.
+ *   `~/.compagnon/` is never touched.
  * - **No `mode`** and no agents: lwc's `getMode`/`setMode` and the dashboard
  *   header (`setAgent`, `getAgents`, `agentStamp`) are excluded — `mode` is
  *   config.ts's, the header does not exist here. `progress()` therefore never
@@ -72,17 +72,17 @@
  *   never break a turn.
  *
  * Nothing here runs on a hot path of a coding session: the module is called by
- * the lb_* tools and the dashboard handler only.
+ * the compagnon_* tools and the dashboard handler only.
  */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { learnBuildDir } from "./config.ts";
+import { compagnonDir } from "./config.ts";
 
 // ===========================================================================
-// 1. Deck shape (doc/06 §Deck, the JSON written to ~/.learn-build/deck.json)
+// 1. Deck shape (doc/06 §Deck, the JSON written to ~/.compagnon/deck.json)
 // ===========================================================================
 
 /** Deck file name inside the global directory. */
@@ -98,7 +98,7 @@ export const QUIZ_KINDS = ["predict", "check", "diff"] as const;
 export type QuizKind = (typeof QUIZ_KINDS)[number];
 /** SM-2 grades, dashboard keys 1-4, in lwc's order. */
 export type Grade = "again" | "hard" | "good" | "easy";
-/** Where an answer came from: the chat tool (`lb_answer`) or the dashboard. */
+/** Where an answer came from: the chat tool (`compagnon_answer`) or the dashboard. */
 export type QuizSource = "agent" | "dashboard";
 
 const GRADES: Record<Grade, number> = { again: 0, hard: 1, good: 2, easy: 3 };
@@ -329,13 +329,13 @@ export interface ConceptState {
 // 2. Paths, tolerant load, atomic save
 // ===========================================================================
 
-/** Deck path for `dir` (defaults to `~/.learn-build/deck.json`). */
-export function deckFilePath(dir: string = learnBuildDir()): string {
+/** Deck path for `dir` (defaults to `~/.compagnon/deck.json`). */
+export function deckFilePath(dir: string = compagnonDir()): string {
   return path.join(dir, DECK_FILE_NAME);
 }
 
-/** Derived concepts path for `dir` (defaults to `~/.learn-build/concepts.json`). */
-export function conceptsFilePath(dir: string = learnBuildDir()): string {
+/** Derived concepts path for `dir` (defaults to `~/.compagnon/concepts.json`). */
+export function conceptsFilePath(dir: string = compagnonDir()): string {
   return path.join(dir, CONCEPTS_FILE_NAME);
 }
 
@@ -509,7 +509,7 @@ function normalizeDeck(raw: Record<string, unknown>): DeckData {
  * deck; an unreadable or non-object one is quarantined (`.bak`) and treated as
  * empty; a parsable-but-partial deck is repaired with defaults. Never throws.
  */
-export function loadDeck(dir: string = learnBuildDir()): DeckData {
+export function loadDeck(dir: string = compagnonDir()): DeckData {
   const file = deckFilePath(dir);
   let text: string;
   try {
@@ -573,7 +573,7 @@ function writeAtomic(file: string, data: string): void {
 }
 
 /** Persist the deck atomically (creates the global directory when needed). */
-export function saveDeck(db: DeckData, dir: string = learnBuildDir()): void {
+export function saveDeck(db: DeckData, dir: string = compagnonDir()): void {
   writeAtomic(deckFilePath(dir), `${JSON.stringify(db, null, 2)}\n`);
 }
 
@@ -805,7 +805,7 @@ function makeNote(input: NoteInput, now: number): LessonNote {
 
 function findLesson(db: DeckData, lessonId: string): Lesson {
   const lesson = db.lessons.find((l) => l.id === lessonId);
-  if (!lesson) throw new Error(`Unknown lesson_id "${lessonId}". Call lb_lesson first.`);
+  if (!lesson) throw new Error(`Unknown lesson_id "${lessonId}". Call compagnon_lesson first.`);
   return lesson;
 }
 
@@ -899,7 +899,7 @@ export interface AnswerQuizResult {
 }
 
 /**
- * Grade one answer — the ONLY grading path (the server and `lb_answer` both
+ * Grade one answer — the ONLY grading path (the server and `compagnon_answer` both
  * call it). A missed question becomes a flashcard due in 10 minutes
  * (doc/06 §Grading), once per quiz: the card remembers `fromQuiz`, so a retry
  * never duplicates it.

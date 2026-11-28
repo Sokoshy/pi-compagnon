@@ -1,7 +1,7 @@
 /**
- * Global settings persistence for pi-learn-build — a pure module.
+ * Global settings persistence for pi-compagnon — a pure module.
  *
- * Owns `~/.learn-build/config.json`: defaults, tolerant load, atomic save.
+ * Owns `~/.compagnon/config.json`: defaults, tolerant load, atomic save.
  * Shared by the gate, the dial and the mode commands (tasks/decisions.md D13).
  *
  * Contract: README §Configuration, doc/03 §Deux emplacements,
@@ -14,31 +14,31 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-/** `~/.learn-build/` global directory name (cross-project state). */
-export const LEARN_BUILD_DIR_NAME = ".learn-build";
+/** `~/.compagnon/` global directory name (cross-project state). */
+export const LEARN_BUILD_DIR_NAME = ".compagnon";
 /** Settings file inside the global directory. */
 export const CONFIG_FILE_NAME = "config.json";
 
-export type LbGate = "on" | "off";
-export type LbMode = "sidecar" | "inline" | "light" | "off";
-export type LbBuilder = "auto" | "hc" | "subagent";
+export type CompagnonGate = "on" | "off";
+export type CompagnonMode = "sidecar" | "inline" | "light" | "off";
+export type CompagnonBuilder = "auto" | "hc" | "subagent";
 
-export interface LbDashboardConfig {
+export interface CompagnonDashboardConfig {
   autoOpen: boolean;
   port: number;
 }
 
-export interface LbConfig {
+export interface CompagnonConfig {
   /** Autonomy dial, 0-5 (doc/05). */
   level: number;
   /** Approval gate: read-only by default, writes blocked when armed. */
-  gate: LbGate;
+  gate: CompagnonGate;
   /** Where teaching happens: sidecar chat, inline, light, off. */
-  mode: LbMode;
+  mode: CompagnonMode;
   /** Who runs implementation steps. */
-  builder: LbBuilder;
+  builder: CompagnonBuilder;
   /** Local dashboard behaviour. */
-  dashboard: LbDashboardConfig;
+  dashboard: CompagnonDashboardConfig;
 }
 
 export const LEVEL_MIN = 0;
@@ -46,22 +46,22 @@ export const LEVEL_MAX = 5;
 export const DEFAULT_LEVEL = 1;
 export const DEFAULT_PORT = 4747;
 
-const GATES: readonly LbGate[] = ["on", "off"];
-const MODES: readonly LbMode[] = ["sidecar", "inline", "light", "off"];
-const BUILDERS: readonly LbBuilder[] = ["auto", "hc", "subagent"];
+const GATES: readonly CompagnonGate[] = ["on", "off"];
+const MODES: readonly CompagnonMode[] = ["sidecar", "inline", "light", "off"];
+const BUILDERS: readonly CompagnonBuilder[] = ["auto", "hc", "subagent"];
 
-/** `~/.learn-build` (dirname only; the directory may not exist yet). */
-export function learnBuildDir(): string {
+/** `~/.compagnon` (dirname only; the directory may not exist yet). */
+export function compagnonDir(): string {
   return path.join(os.homedir(), LEARN_BUILD_DIR_NAME);
 }
 
-/** Settings file path (`~/.learn-build/config.json`). */
+/** Settings file path (`~/.compagnon/config.json`). */
 export function configFilePath(): string {
-  return path.join(learnBuildDir(), CONFIG_FILE_NAME);
+  return path.join(compagnonDir(), CONFIG_FILE_NAME);
 }
 
 /** Engine defaults; a fresh install needs no config file at all. */
-export function defaultConfig(): LbConfig {
+export function defaultConfig(): CompagnonConfig {
   return {
     level: DEFAULT_LEVEL,
     gate: "off",
@@ -96,15 +96,15 @@ function pickBoolean(value: unknown, fallback: boolean): boolean {
  * a missing, mistyped or out-of-range field keeps its default rather than
  * failing the whole file.
  */
-export function normalizeConfig(raw: unknown): LbConfig {
+export function normalizeConfig(raw: unknown): CompagnonConfig {
   const defaults = defaultConfig();
   if (!isRecord(raw)) return defaults;
   const dashboard = isRecord(raw.dashboard) ? raw.dashboard : {};
   return {
     level: pickInt(raw.level, LEVEL_MIN, LEVEL_MAX, defaults.level),
-    gate: pickEnum<LbGate>(raw.gate, GATES, defaults.gate),
-    mode: pickEnum<LbMode>(raw.mode, MODES, defaults.mode),
-    builder: pickEnum<LbBuilder>(raw.builder, BUILDERS, defaults.builder),
+    gate: pickEnum<CompagnonGate>(raw.gate, GATES, defaults.gate),
+    mode: pickEnum<CompagnonMode>(raw.mode, MODES, defaults.mode),
+    builder: pickEnum<CompagnonBuilder>(raw.builder, BUILDERS, defaults.builder),
     dashboard: {
       autoOpen: pickBoolean(dashboard.autoOpen, defaults.dashboard.autoOpen),
       port: pickInt(dashboard.port, 1, 65535, defaults.dashboard.port),
@@ -113,7 +113,7 @@ export function normalizeConfig(raw: unknown): LbConfig {
 }
 
 /** Settings from disk; absent, unreadable, corrupt or partial → defaults. */
-export function loadConfig(): LbConfig {
+export function loadConfig(): CompagnonConfig {
   try {
     const text = fs.readFileSync(configFilePath(), "utf8");
     return normalizeConfig(JSON.parse(text));
@@ -126,8 +126,8 @@ export function loadConfig(): LbConfig {
  * Persist settings atomically (write a sibling temp file, then rename) and
  * create the directory when needed. Returns `false` instead of throwing.
  */
-export function saveConfig(cfg: LbConfig): boolean {
-  const dir = learnBuildDir();
+export function saveConfig(cfg: CompagnonConfig): boolean {
+  const dir = compagnonDir();
   const file = path.join(dir, CONFIG_FILE_NAME);
   const tmp = path.join(dir, `.${CONFIG_FILE_NAME}.${process.pid}.${Date.now()}.tmp`);
   let created = false;

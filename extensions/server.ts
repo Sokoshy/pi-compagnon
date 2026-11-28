@@ -1,5 +1,5 @@
 /**
- * pi-learn-build — local web dashboard server (phase 3-c, SECURITY brick).
+ * pi-compagnon — local web dashboard server (phase 3-c, SECURITY brick).
  *
  * In-process HTTP server inside the pi extension (pattern pi-teach, ported
  * from learn-with-claude `mcp/dashboard.js`, MIT — see THIRD-PARTY-NOTICES.md),
@@ -104,7 +104,7 @@ import {
 } from "./deck.ts";
 
 /** App id reported by /api/health (lwc's MAGIC). */
-export const APP_ID = "pi-learn-build";
+export const APP_ID = "pi-compagnon";
 /** Loopback only — invariant 1. */
 const HOST = "127.0.0.1";
 /** How many ports are scanned when the configured one is busy (invariant 2). */
@@ -117,7 +117,7 @@ const VIEWER_WINDOW_MS = 10_000;
 const HEALTH_TIMEOUT_MS = 800;
 
 export interface DashboardOptions {
-	/** `~/.learn-build` (config). */
+	/** `~/.compagnon` (config). */
 	getDeckDir(): string;
 	/** config.dashboard.port. */
 	getPort(): number;

@@ -1,5 +1,5 @@
 /**
- * State discovery for pi-learn-build — a pure module.
+ * State discovery for pi-compagnon — a pure module.
  *
  * Faithful TypeScript port of the vibe-wise `hooks/session_start.py` logic
  * (MIT, Copyright (c) 2026 Noah Kim, see THIRD-PARTY-NOTICES.md):
@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 /** New state directory name, preferred at a given level. */
-export const STATE_DIR_NAME = ".vibe-wise";
+export const STATE_DIR_NAME = ".compagnon";
 /** Legacy state directory name (vibe-wise); used in place, never migrated. */
 export const LEGACY_STATE_DIR_NAME = ".sensible-vibes";
 
@@ -24,9 +24,9 @@ export const LEGACY_STATE_DIR_NAME = ".sensible-vibes";
 export const STATE_DIR_NAMES: readonly string[] = [STATE_DIR_NAME, LEGACY_STATE_DIR_NAME];
 
 export interface StateDirInfo {
-  /** Absolute path of the state directory (`.vibe-wise/` or `.sensible-vibes/`). */
+  /** Absolute path of the state directory (`.compagnon/` or `.sensible-vibes/`). */
   dir: string;
-  /** `true` for legacy `.sensible-vibes/`, `false` for `.vibe-wise/`. */
+  /** `true` for legacy `.sensible-vibes/`, `false` for `.compagnon/`. */
   legacy: boolean;
 }
 
@@ -112,7 +112,7 @@ function candidates(cwd: string, root: string | null): string[] {
 /**
  * Nearest learner-state directory within the Git boundary, or `null`.
  *
- * At each level `.vibe-wise/` is tried before legacy `.sensible-vibes/`. The
+ * At each level `.compagnon/` is tried before legacy `.sensible-vibes/`. The
  * first level that holds either name stops the search even when that entry is
  * unusable: falling back to a parent could silently load another project's
  * learner profile. A symlinked state directory is refused (doc/03 §4).
@@ -168,7 +168,7 @@ export function profileIsActive(profilePath: string): boolean {
 }
 
 /**
- * Where to create fresh state: `.vibe-wise/` at the Git root, or in `cwd`
+ * Where to create fresh state: `.compagnon/` at the Git root, or in `cwd`
  * without Git (doc/03, SKILL.md §Locate state).
  */
 export function defaultStateDir(cwd: string): string {

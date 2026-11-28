@@ -1,4 +1,4 @@
-# learn-build behavior
+# compagnon behavior
 
 AI can finish a project while the human cannot explain how or why it works.
 The learner is the engineer and owns the design. They decide how the system works;
@@ -102,14 +102,14 @@ gate. A **System check** connects the pieces at milestones.
 When `profile.md` names another domain — fiction, music, a board game — read
 `reference/domain-lexicon.md` at the package root (from this skill,
 `../../reference/domain-lexicon.md`) before the first checkpoint and follow it.
-The checkpoint names, the `lb_question` contract, the approval, the gate and the
+The checkpoint names, the `compagnon_question` contract, the approval, the gate and the
 validation loop do not change; only the wording does, everywhere: the artifact
 instead of the code, the drafted passage instead of the function body, the
 read-through or playtest instead of the test. Never impose development vocabulary
 the learner did not ask for.
 
 Record each engineering idea you teach through a domain analogy, once the learner
-has used it on their own work, as one pair in `.vibe-wise/domain-map.md` (template
+has used it on their own work, as one pair in `.compagnon/domain-map.md` (template
 and rules in state-templates.md). Update it in place and consolidate; never
 pre-fill analogies you may not use. The restore lists `domain-map.md` with the
 other state files when it exists.
@@ -132,7 +132,7 @@ their understanding, assumptions, and uncertainties visible so you can give usef
 feedback; choosing an option doesn't reveal that reasoning.
 
 Onboarding choices and Design or Implementation confirmations go out via the
-`lb_question` tool when it is available (one question, 2–4 short options with
+`compagnon_question` tool when it is available (one question, 2–4 short options with
 brief descriptions, header ≤ 12 characters, `grants: "implement"` on an
 Implementation checkpoint so the approval is recorded); otherwise as a text
 question with 2–4 short numbered options at the end of your reply, then you
@@ -159,18 +159,18 @@ keep the notes updated.
 
 ## Run the deck alongside the loop (extension sidecar)
 
-When the `lb_lesson`, `lb_items`, and `lb_answer` tools are available, teach in
-parallel instead of only in chat: `lb_lesson create` once per task right after the
-learner's design decisions, then `lb_items` as the step progresses — a
+When the `compagnon_lesson`, `compagnon_items`, and `compagnon_answer` tools are available, teach in
+parallel instead of only in chat: `compagnon_lesson create` once per task right after the
+learner's design decisions, then `compagnon_items` as the step progresses — a
 predict-first quiz before writing the code, check/diff questions after it, short
 notes for concepts you explained, and atomic flashcards for durable recall. At the
-step's implementation report, `lb_lesson complete` with the concept names you
+step's implementation report, `compagnon_lesson complete` with the concept names you
 taught; every named concept should end up with at least one tagged flashcard.
-Grade with `lb_answer`, never by judging yourself. Dashboard quiz answers come
+Grade with `compagnon_answer`, never by judging yourself. Dashboard quiz answers come
 back to you as a one-line report on the next run; clarify each missed question in
 one phrase. Deck work never interrupts the build, and a review is never launched
 mid-task: if the learner asks to review, point them at the dashboard or the
-`learn-build-review` skill at a natural pause.
+`compagnon-review` skill at a natural pause.
 
 ## Preserve evidence
 
@@ -196,7 +196,7 @@ evidence in its topic.
 
 ## When the builder implements (extension sidecar)
 
-When an `lb_question` result says the approved step is delegated to the
+When an `compagnon_question` result says the approved step is delegated to the
 builder, do not write the step yourself — your gate stays armed on purpose
 . While it runs, keep teaching in parallel: lesson items, notes,
 predict-first questions, flashcards. When the builder report arrives, run

@@ -1,9 +1,9 @@
 /**
- * pi-learn-build — extension entry point.
+ * pi-compagnon — extension entry point.
  *
- * Phase 1: lb_question (via question.ts), state discovery + automatic restore
+ * Phase 1: compagnon_question (via question.ts), state discovery + automatic restore
  * (state.ts/restore.ts), approval-polarity gate (gate.ts, off by default),
- * and the /learnbuild learn|status|gate commands.
+ * and the /compagnon learn|status|gate commands.
  *
  * Invariants (doc/00, doc/03, doc/05, doc/08):
  * - Learning never prevents a session from coding: every hook fails silently.
@@ -24,12 +24,12 @@ import {
 	hasPendingDecision,
 } from "./state.ts";
 import { buildRestoreMessage, RESTORE_CUSTOM_TYPE, readShakyConcepts } from "./restore.ts";
-import { loadConfig, saveConfig, type LbConfig } from "./config.ts";
+import { loadConfig, saveConfig, type CompagnonConfig } from "./config.ts";
 import { isValidLevel, levelSpec, shapeCheckAddedText, syncLevelMode } from "./dial.ts";
 import { snapshot as resetSnapshot, reset as resetNotes } from "./reset.ts";
 import fs from "node:fs";
 import { Text as TuiText } from "@earendil-works/pi-tui";
-import { registerQuestionTool, type LbQuestionDetails } from "./question.ts";
+import { registerQuestionTool, type CompagnonQuestionDetails } from "./question.ts";
 import {
 	registerGate,
 	createGateState,
@@ -41,7 +41,7 @@ import {
 	createLesson, addItems, completeLesson, answerQuiz, dueCards, loadDeck,
 	takeUnreported, progress, gradeCard, writeConcepts, type Lesson,
 } from "./deck.ts";
-import { learnBuildDir } from "./config.ts";
+import { compagnonDir } from "./config.ts";
 import { Type } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { registerWidget, type WidgetSnapshot } from "./widget.ts";
@@ -50,7 +50,7 @@ import { createBuilder } from "./builder.ts";
 import { createDashboard, openBrowser } from "./server.ts";
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SKILL_DIR = path.join(PKG_DIR, "skills", "learn-build");
+const SKILL_DIR = path.join(PKG_DIR, "skills", "compagnon");
 // Set when an Implementation checkpoint is approved; consumed by the turn_end
 // capture flush (never persisted, never an approval by itself).
 let stepApprovedThisTurn = false;
@@ -62,14 +62,14 @@ function dashboardPage(): string {
 		try {
 			dashboardPageCache = fs.readFileSync(path.join(PKG_DIR, "dashboard", "dashboard.html"), "utf8");
 		} catch {
-			dashboardPageCache = "<!doctype html><meta charset=\"utf-8\"><title>pi-learn-build</title><p>dashboard page missing</p>";
+			dashboardPageCache = "<!doctype html><meta charset=\"utf-8\"><title>pi-compagnon</title><p>dashboard page missing</p>";
 		}
 	}
 	return dashboardPageCache;
 }
 
 const COMPACT_INSTRUCTIONS = [
-	"pi-learn-build is active in this session.",
+	"pi-compagnon is active in this session.",
 	"When summarizing, preserve the learner's pending learning decisions (the `## Pending decision` section of progress.md is the durable record).",
 	"A pending Implementation checkpoint is NOT an approval: restarting or compacting is not approval, and no write budget is considered granted unless the user answered the checkpoint.",
 ].join(" ");
@@ -112,7 +112,7 @@ export default function (pi: ExtensionAPI): void {
 	// ------------------------------------------------------------------
 	// Config + gate (approval state is memory-only, never persisted).
 	// ------------------------------------------------------------------
-	let config: LbConfig = loadConfig();
+	let config: CompagnonConfig = loadConfig();
 	const gateState = createGateState(config.gate === "on");
 	const isShipped = () => gateState.shipUntil != null && gateState.shipUntil > Date.now();
 	const gateHandle: GateHandle = {
@@ -155,15 +155,15 @@ export default function (pi: ExtensionAPI): void {
 
 	// Status entries (doc/10 §Phase 2: appendEntry + renderer) — TUI transcript.
 	try {
-		pi.registerEntryRenderer("learnbuild-status", (entry, _options, theme) =>
-			new TuiText(theme.fg("accent", `learnbuild ▸ ${String((entry.data as { text?: string }).text ?? "")}`), 0, 0),
+		pi.registerEntryRenderer("compagnon-status", (entry, _options, theme) =>
+			new TuiText(theme.fg("accent", `compagnon ▸ ${String((entry.data as { text?: string }).text ?? "")}`), 0, 0),
 		);
 	} catch {
 		/* rendering is a nicety */
 	}
 	const appendStatus = (text: string) => {
 		try {
-			pi.appendEntry("learnbuild-status", { text });
+			pi.appendEntry("compagnon-status", { text });
 		} catch {
 			/* entry persistence is a nicety */
 		}
@@ -172,7 +172,7 @@ export default function (pi: ExtensionAPI): void {
 	// ------------------------------------------------------------------
 	// Dial, level ≥ 3 (doc/05): shape-check on top of the approval gate.
 	// The level is the learner's standing decision: neither an approval nor a
-	// /learnbuild ship window lifts it (ship disarms the approval gate, not the
+	// /compagnon ship window lifts it (ship disarms the approval gate, not the
 	// level). At level ≥ 3, code text goes through the text tools; bash that
 	// writes code files is denied — code writes belong to write/edit.
 	// ------------------------------------------------------------------
@@ -181,7 +181,7 @@ export default function (pi: ExtensionAPI): void {
 	// files, not only "classical" source extensions.
 	const CODE_FILE_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|pyi|go|rs|java|rb|cs|c|h|cpp|hpp|swift|kt|sql|php|sh|bash|zsh|ksh|fish|ps1|psm1|mk|cmake)(?=[\s"'`>|;),}]|$)|(?:^|[\s"'`>|;),}])(?:makefile|gnumakefile|justfile|cmakelists\.txt|\.envrc)(?=[\s"'`>|;),}]|$)/i;
 	const SHAPE_HINT =
-		"Level 3+: function bodies are yours to write — I provide skeletons, signatures and hints (ask for the hint ladder L0–L4). Change the dial with /learnbuild level <0-5> if you want me to write them.";
+		"Level 3+: function bodies are yours to write — I provide skeletons, signatures and hints (ask for the hint ladder L0–L4). Change the dial with /compagnon level <0-5> if you want me to write them.";
 	pi.on("tool_call", async (event) => {
 		try {
 			if (config.level < 3) return undefined;
@@ -195,13 +195,13 @@ export default function (pi: ExtensionAPI): void {
 				if (!isBashMutating(command)) return undefined;
 				return {
 					block: true,
-					reason: `${SHAPE_HINT} (Blocked: shell command writes code — use write/edit for code files, or /learnbuild level if this is your decision.)`,
+					reason: `${SHAPE_HINT} (Blocked: shell command writes code — use write/edit for code files, or /compagnon level if this is your decision.)`,
 				};
 			}
 			if (event.toolName === "undo_last_change") {
 				// Audit p2b B6: undo can restore a body written before the level
 				// change. At level ≥ 3 the learner owns history reversals on code.
-				return { block: true, reason: `${SHAPE_HINT} (Blocked: undo could restore reserved code — use /learnbuild level or git yourself.)` };
+				return { block: true, reason: `${SHAPE_HINT} (Blocked: undo could restore reserved code — use /compagnon level or git yourself.)` };
 			}
 			if (event.toolName === "copy" || event.toolName === "move") {
 				// Audit p2b B6: copy/move can smuggle a body into a code file.
@@ -254,8 +254,8 @@ export default function (pi: ExtensionAPI): void {
 	// only when the user picked an option; cancel/timeout never approve).
 	pi.on("tool_result", (event) => {
 		try {
-			if (event.toolName !== "lb_question") return;
-			const details = event.details as LbQuestionDetails | undefined;
+			if (event.toolName !== "compagnon_question") return;
+			const details = event.details as CompagnonQuestionDetails | undefined;
 			if (details?.grantedImplement && details.answer != null) {
 				if (details.delegated) {
 					// The builder implements the step; the main agent keeps its
@@ -273,7 +273,7 @@ export default function (pi: ExtensionAPI): void {
 									}`;
 							try {
 								pi.sendMessage({
-									customType: "learnbuild-builder-report",
+									customType: "compagnon-builder-report",
 									content,
 									display: true,
 									triggerTurn: true,
@@ -297,19 +297,19 @@ export default function (pi: ExtensionAPI): void {
 	});
 
 	// ------------------------------------------------------------------
-	// Learning tools (doc/09): lb_lesson, lb_items, lb_answer.
+	// Learning tools (doc/09): compagnon_lesson, compagnon_items, compagnon_answer.
 	// Grading always happens in deck.ts (never the LLM), for the dashboard
 	// and inline answers alike.
 	// ------------------------------------------------------------------
-	const DECK_DIR = learnBuildDir();
+	const DECK_DIR = compagnonDir();
 	const lessonResult = (lesson: Lesson) => ({
-		content: [{ type: "text" as const, text: `Lesson ready: ${lesson.title} (id ${lesson.id}, project ${lesson.project}). Add notes/quiz/flashcards with lb_items.` }],
+		content: [{ type: "text" as const, text: `Lesson ready: ${lesson.title} (id ${lesson.id}, project ${lesson.project}). Add notes/quiz/flashcards with compagnon_items.` }],
 		details: { lesson_id: lesson.id, title: lesson.title, project: lesson.project },
 	});
 
 	pi.registerTool({
-		name: "lb_lesson",
-		label: "Learn Build Lesson",
+		name: "compagnon_lesson",
+		label: "Compagnon Lesson",
 		description:
 			"Start a lesson for the current build task (once per task), or complete it when the step is done. Lessons appear live in the dashboard (http://127.0.0.1:4747).",
 		parameters: Type.Object({
@@ -326,20 +326,20 @@ export default function (pi: ExtensionAPI): void {
 		executionMode: "sequential",
 		exposure: "model-only",
 		promptGuidelines: [
-			"Use lb_lesson with action \"create\" at the start of a learning task (after the learner's design decisions), and action \"complete\" after the implementation report.",
-			"Use lb_lesson with action \"complete\" and the concepts list when finishing a step; name the concepts you taught so the deck tracks them.",
+			"Use compagnon_lesson with action \"create\" at the start of a learning task (after the learner's design decisions), and action \"complete\" after the implementation report.",
+			"Use compagnon_lesson with action \"complete\" and the concepts list when finishing a step; name the concepts you taught so the deck tracks them.",
 		],
 		async execute(_id, params, _signal, _onUpdate, ctx) {
 			try {
 				if (params.action === "create") {
 					if (!params.title) {
-						return { content: [{ type: "text", text: "lb_lesson: title is required to create a lesson." }], details: {}, isError: true };
+						return { content: [{ type: "text", text: "compagnon_lesson: title is required to create a lesson." }], details: {}, isError: true };
 					}
 					const lesson = createLesson(DECK_DIR, { title: params.title, goal: params.goal, critique: params.critique, tags: params.tags }, ctx.cwd);
 					return lessonResult(lesson);
 				}
 				if (!params.lesson_id) {
-					return { content: [{ type: "text", text: "lb_lesson: lesson_id is required to complete a lesson." }], details: {}, isError: true };
+					return { content: [{ type: "text", text: "compagnon_lesson: lesson_id is required to complete a lesson." }], details: {}, isError: true };
 				}
 				const result = completeLesson(DECK_DIR, {
 					lesson_id: params.lesson_id, summary: params.summary,
@@ -350,21 +350,21 @@ export default function (pi: ExtensionAPI): void {
 					(c) => !loadDeck(DECK_DIR).cards.some((card) => card.tags.includes(c)),
 				);
 				const warn = uncovered.length
-					? ` Coverage warning: no flashcard tagged ${uncovered.map((c) => `"${c}"`).join(", ")} — add one with lb_items (a named concept must become at least one tagged card).`
+					? ` Coverage warning: no flashcard tagged ${uncovered.map((c) => `"${c}"`).join(", ")} — add one with compagnon_items (a named concept must become at least one tagged card).`
 					: "";
 				return {
 					content: [{ type: "text", text: `Lesson complete: ${result.lesson.title}. Score: ${result.score.correctFirstTry}/${result.score.answered} correct first try; ${result.cards} cards.${warn}` }],
 					details: { lesson_id: params.lesson_id, score: result.score, cards: result.cards, uncovered_concepts: uncovered },
 				};
 			} catch (error) {
-				return { content: [{ type: "text", text: `lb_lesson: ${error instanceof Error ? error.message : String(error)}` }], details: {}, isError: true };
+				return { content: [{ type: "text", text: `compagnon_lesson: ${error instanceof Error ? error.message : String(error)}` }], details: {}, isError: true };
 			}
 		},
 	});
 
 	pi.registerTool({
-		name: "lb_items",
-		label: "Learn Build Items",
+		name: "compagnon_items",
+		label: "Compagnon Items",
 		description:
 			"Add learning items to a lesson: notes (micro-lessons), quiz (2-4 options, answer_index, explanation), flashcards (front/back/tags), changes (diff walkthrough {file, what, why}), summary. Appears live in the dashboard.",
 		parameters: Type.Object({
@@ -388,7 +388,7 @@ export default function (pi: ExtensionAPI): void {
 		executionMode: "sequential",
 		exposure: "model-only",
 		promptGuidelines: [
-			"Use lb_items right after lb_lesson create, and as the step progresses: predict-first quiz before the code, check/diff quiz after it, notes for the concepts you explained, flashcards for durable recall (one atomic idea each).",
+			"Use compagnon_items right after compagnon_lesson create, and as the step progresses: predict-first quiz before the code, check/diff quiz after it, notes for the concepts you explained, flashcards for durable recall (one atomic idea each).",
 		],
 		async execute(_id, params) {
 			try {
@@ -398,14 +398,14 @@ export default function (pi: ExtensionAPI): void {
 					details: { flashcard_ids: cards.map((c) => c.id), quiz_ids: quizzes.map((q) => q.id) },
 				};
 			} catch (error) {
-				return { content: [{ type: "text", text: `lb_items: ${error instanceof Error ? error.message : String(error)}` }], details: {}, isError: true };
+				return { content: [{ type: "text", text: `compagnon_items: ${error instanceof Error ? error.message : String(error)}` }], details: {}, isError: true };
 			}
 		},
 	});
 
 	pi.registerTool({
-		name: "lb_answer",
-		label: "Learn Build Answer",
+		name: "compagnon_answer",
+		label: "Compagnon Answer",
 		description:
 			"Grade the learner's answer. For quizzes (inline mode): pass quiz_id and chosen_index. For flashcard reviews: pass card_id and grade (again/hard/good/easy). Grading happens outside the LLM (same engine as the dashboard).",
 		parameters: Type.Object({
@@ -417,7 +417,7 @@ export default function (pi: ExtensionAPI): void {
 		executionMode: "sequential",
 		exposure: "model-only",
 		promptGuidelines: [
-			"Use lb_answer to grade an inline quiz answer (quiz_id + chosen_index) or a flashcard review grade (card_id + grade); never judge correctness yourself.",
+			"Use compagnon_answer to grade an inline quiz answer (quiz_id + chosen_index) or a flashcard review grade (card_id + grade); never judge correctness yourself.",
 		],
 		async execute(_id, params) {
 			try {
@@ -435,9 +435,9 @@ export default function (pi: ExtensionAPI): void {
 						details: r,
 					};
 				}
-				return { content: [{ type: "text", text: "lb_answer: pass quiz_id+chosen_index, or card_id+grade." }], details: {}, isError: true };
+				return { content: [{ type: "text", text: "compagnon_answer: pass quiz_id+chosen_index, or card_id+grade." }], details: {}, isError: true };
 			} catch (error) {
-				return { content: [{ type: "text", text: `lb_answer: ${error instanceof Error ? error.message : String(error)}` }], details: {}, isError: true };
+				return { content: [{ type: "text", text: `compagnon_answer: ${error instanceof Error ? error.message : String(error)}` }], details: {}, isError: true };
 			}
 		},
 	});
@@ -501,7 +501,7 @@ export default function (pi: ExtensionAPI): void {
 				? ` Missed: ${missed.map((m) => `"${m.question}"`).join("; ")} → clarify each in ONE phrase.`
 				: "";
 			const text = `Dashboard quiz report (${unreported.length} answer${unreported.length > 1 ? "s" : ""}: ${correct} correct).${missedLine}`;
-			pi.sendMessage({ customType: "learnbuild-quiz-report", content: text, display: false });
+			pi.sendMessage({ customType: "compagnon-quiz-report", content: text, display: false });
 		} catch {
 			// reporting is best-effort
 		}
@@ -550,7 +550,7 @@ export default function (pi: ExtensionAPI): void {
 			dueReminded = true;
 			const n = progress(DECK_DIR).cards_due;
 			pi.sendMessage({
-				customType: "learnbuild-due-reminder",
+				customType: "compagnon-due-reminder",
 				content: `${n} card${n === 1 ? "" : "s"} due in the dashboard (Review).`,
 				display: true,
 			});
@@ -589,7 +589,7 @@ export default function (pi: ExtensionAPI): void {
 
 	pi.on("session_start", (event, ctx) => {
 		try {
-			// Startup config reload keeps /learnbuild gate changes across /reload.
+			// Startup config reload keeps /compagnon gate changes across /reload.
 			config = loadConfig();
 			gateState.enabled = config.gate === "on";
 		} catch {
@@ -633,8 +633,8 @@ export default function (pi: ExtensionAPI): void {
 		"builder auto", "builder hc", "builder subagent",
 	];
 
-	pi.registerCommand("learnbuild", {
-		description: "pi-learn-build: learning mode while the AI writes the code",
+	pi.registerCommand("compagnon", {
+		description: "pi-compagnon: learning mode while the AI writes the code",
 		getArgumentCompletions: (prefix: string) => {
 			const hits = SUBCOMMANDS.filter((s) => s.startsWith(prefix));
 			return hits.length > 0 ? hits.map((value) => ({ value, label: value })) : null;
@@ -646,8 +646,8 @@ export default function (pi: ExtensionAPI): void {
 				if (sub === "learn") {
 					const task = rest.join(" ").trim();
 					const skillInvocation = task
-						? `/skill:learn-build ${task}`
-						: "/skill:learn-build";
+						? `/skill:compagnon ${task}`
+						: "/skill:compagnon";
 					// Dispatch the skill (expandPromptTemplates expands skill commands).
 					if (ctx.isIdle()) {
 						pi.sendUserMessage(skillInvocation, { expandPromptTemplates: true });
@@ -664,7 +664,7 @@ export default function (pi: ExtensionAPI): void {
 					const stateDir = discoverStateDir(ctx.cwd);
 					const gateOn = gateState.enabled && !isShipped();
 					const lines = [
-						`learnbuild ▸ gate ${gateOn ? "on" : "off"}${isShipped() ? " (shipped)" : ""}` +
+						`compagnon ▸ gate ${gateOn ? "on" : "off"}${isShipped() ? " (shipped)" : ""}` +
 							(gateState.enabled && !isShipped()
 								? ` · budget ${gateState.budget}/${MUTATION_BUDGET}`
 								: ""),
@@ -673,7 +673,7 @@ export default function (pi: ExtensionAPI): void {
 								(hasPendingDecision(path.join(stateDir.dir, "progress.md"))
 									? " · pending decision(s) in progress.md"
 									: "")
-							: "state: none (onboarding will run on /learnbuild learn)",
+							: "state: none (onboarding will run on /compagnon learn)",
 						`mode: ${config.mode} · level ${config.level} (${levelSpec(config.level).name}) · builder: ${config.builder}`,
 					];
 					ctx.ui.notify(lines.join("\n"), "info");
@@ -683,7 +683,7 @@ export default function (pi: ExtensionAPI): void {
 				if (sub === "gate") {
 					const value = rest[0];
 					if (value !== "on" && value !== "off") {
-						ctx.ui.notify("Usage: /learnbuild gate on|off", "warning");
+						ctx.ui.notify("Usage: /compagnon gate on|off", "warning");
 						return;
 					}
 					gateHandle.setEnabled(value === "on");
@@ -697,7 +697,7 @@ export default function (pi: ExtensionAPI): void {
 				if (sub === "level") {
 					const raw = Number(rest[0]);
 					if (!Number.isInteger(raw) || !isValidLevel(raw)) {
-						ctx.ui.notify("Usage: /learnbuild level <0-5>", "warning");
+						ctx.ui.notify("Usage: /compagnon level <0-5>", "warning");
 						return;
 					}
 					config.level = raw;
@@ -715,7 +715,7 @@ export default function (pi: ExtensionAPI): void {
 				}
 
 				if (sub === "ship") {
-					// /learnbuild ship [min] <raison> — reason mandatory, never questioned.
+					// /compagnon ship [min] <raison> — reason mandatory, never questioned.
 					let minutes = 10;
 					let reason = "";
 					if (rest.length >= 2 && /^\d+$/.test(rest[0])) {
@@ -725,7 +725,7 @@ export default function (pi: ExtensionAPI): void {
 						reason = rest.join(" ");
 					}
 					if (!reason.trim()) {
-						ctx.ui.notify("Usage: /learnbuild ship [min] <reason> — the reason is required (and never questioned).", "warning");
+						ctx.ui.notify("Usage: /compagnon ship [min] <reason> — the reason is required (and never questioned).", "warning");
 						return;
 					}
 					gateHandle.ship(minutes, reason);
@@ -741,13 +741,13 @@ export default function (pi: ExtensionAPI): void {
 					const stateDir = discoverStateDir(ctx.cwd);
 					const profile = stateDir ? path.join(stateDir.dir, "profile.md") : null;
 					if (!profile || !fs.existsSync(profile)) {
-						ctx.ui.notify("No learner profile in this project — run /learnbuild learn first.", "warning");
+						ctx.ui.notify("No learner profile in this project — run /compagnon learn first.", "warning");
 						return;
 					}
 					const paused = sub === "pause";
 					const updated = setLearningModeLine(profile, paused ? "paused" : "active");
 					if (!updated) {
-						ctx.ui.notify("learnbuild: could not update profile.md (session continues).", "error");
+						ctx.ui.notify("compagnon: could not update profile.md (session continues).", "error");
 						return;
 					}
 					appendStatus(sub === "pause" ? "learning paused" : "learning resumed");
@@ -757,7 +757,7 @@ export default function (pi: ExtensionAPI): void {
 						ctx.ui.notify("Learning mode: active — resuming. Any checkpoint pending at pause time is re-presented (pausing never approved anything).", "info");
 						try {
 							pi.sendMessage({
-								customType: "learnbuild-resume",
+								customType: "compagnon-resume",
 								content: "Learning was resumed. Re-read progress.md for pending decisions and re-present any pending checkpoint in full before coding: pausing or resuming is not approval.",
 								display: false,
 							});
@@ -775,7 +775,7 @@ export default function (pi: ExtensionAPI): void {
 						return;
 					}
 					if (!ctx.hasUI) {
-						ctx.ui.notify("The reset needs an interactive confirmation — run /learnbuild reset in an interactive session.", "warning");
+						ctx.ui.notify("The reset needs an interactive confirmation — run /compagnon reset in an interactive session.", "warning");
 						return;
 					}
 					const fileList = Object.keys(snap.notes).join(", ");
@@ -804,7 +804,7 @@ export default function (pi: ExtensionAPI): void {
 					if (r.status === "done") {
 						appendStatus("learning notes reset (backup kept)");
 						ctx.ui.notify(
-							"Learning notes reset — onboarding restarts from scratch (profile, progress, project-map). Backups kept in .vibe-wise/backups/. The global deck is untouched.",
+							"Learning notes reset — onboarding restarts from scratch (profile, progress, project-map). Backups kept in .compagnon/backups/. The global deck is untouched.",
 							"info",
 						);
 					} else if (r.status === "stale") {
@@ -820,7 +820,7 @@ export default function (pi: ExtensionAPI): void {
 				if (sub === "dashboard") {
 					const url = await ensureDashboard(ctx);
 					if (!url) {
-						ctx.ui.notify("Dashboard could not start (no free port). Set dashboard.port in ~/.learn-build/config.json.", "error");
+						ctx.ui.notify("Dashboard could not start (no free port). Set dashboard.port in ~/.compagnon/config.json.", "error");
 						return;
 					}
 					ctx.ui.notify(`Dashboard: ${url}`, "info");
@@ -831,7 +831,7 @@ export default function (pi: ExtensionAPI): void {
 				if (sub === "mode") {
 					const value = rest[0];
 					if (value !== "sidecar" && value !== "inline" && value !== "light" && value !== "off") {
-						ctx.ui.notify("Usage: /learnbuild mode sidecar|inline|light|off", "warning");
+						ctx.ui.notify("Usage: /compagnon mode sidecar|inline|light|off", "warning");
 						return;
 					}
 					config.mode = value;
@@ -849,7 +849,7 @@ export default function (pi: ExtensionAPI): void {
 				if (sub === "builder") {
 					const value = rest[0];
 					if (value !== "auto" && value !== "hc" && value !== "subagent") {
-						ctx.ui.notify("Usage: /learnbuild builder auto|hc|subagent", "warning");
+						ctx.ui.notify("Usage: /compagnon builder auto|hc|subagent", "warning");
 						return;
 					}
 					config.builder = value;
@@ -863,12 +863,12 @@ export default function (pi: ExtensionAPI): void {
 				}
 
 				ctx.ui.notify(
-					"Usage: /learnbuild learn [task] · status · gate on|off · level <0-5> · ship [min] <reason> · pause · resume · reset",
+					"Usage: /compagnon learn [task] · status · gate on|off · level <0-5> · ship [min] <reason> · pause · resume · reset",
 					"warning",
 				);
 			} catch {
 				try {
-					ctx.ui.notify("learnbuild: command failed (session continues normally)", "error");
+					ctx.ui.notify("compagnon: command failed (session continues normally)", "error");
 				} catch {
 					/* never break the session */
 				}

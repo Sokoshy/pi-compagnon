@@ -5,7 +5,7 @@
 ## Exemple de session (référence)
 
 ```text
-Utilisateur : /learnbuild learn
+Utilisateur : /compagnon learn
              Ajoute un système de login à mon app
 
 ✦ Build checkpoint : Protéger les routes
@@ -68,13 +68,13 @@ Utilisateur : ok, et maintenant la page de profil
 ## Le déroulé complet
 
 ### 0. Restore (automatique, invisible)
-`session_start` → si `.vibe-wise/profile.md` actif → message de restauration injecté dans le contexte (sans tour déclenché) : relit profile/progress/project-map, **cherche les décisions en attente dans tout `progress.md`**, ne répète pas l'onboarding. Voir `03-ETAT-APPRENANT.md`.
+`session_start` → si `.compagnon/profile.md` actif → message de restauration injecté dans le contexte (sans tour déclenché) : relit profile/progress/project-map, **cherche les décisions en attente dans tout `progress.md`**, ne répète pas l'onboarding. Voir `03-ETAT-APPRENANT.md`.
 
 ### 1. Onboarding (première fois seulement)
-Une question à la fois, via `lb_question` (picker) ou texte. Voir `03-ETAT-APPRENANT.md` §Onboarding.
+Une question à la fois, via `compagnon_question` (picker) ou texte. Voir `03-ETAT-APPRENANT.md` §Onboarding.
 
 ### 2. Requête de build ordinaire
-Une demande ordinaire (« ajoute X ») **reste** en mode apprentissage ; seul un `/learnbuild pause`, un skip explicite ou `/learnbuild level 0` court-circuite.
+Une demande ordinaire (« ajoute X ») **reste** en mode apprentissage ; seul un `/compagnon pause`, un skip explicite ou `/compagnon level 0` court-circuite.
 
 ### 3. Checkpoints (le cœur)
 - **✦ Build checkpoint** — question ouverte sur l'approche. Réponse en texte libre, croquis ou pseudocode. L'IA donne un feedback concis sur le raisonnement (pas d'éloge, pas de critiques gratuites), explique les concepts inconnus (**Concept** / **Why this matters**), et approfondit les follow-ups.

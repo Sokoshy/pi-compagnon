@@ -34,7 +34,7 @@
  *  - atomic save: no `.tmp` left behind, a failed rename keeps the old deck;
  *  - two projects in ONE global deck file (cross-project by construction).
  *
- * Every test works in `fs.mkdtempSync(...)`: the real `~/.learn-build/` is
+ * Every test works in `fs.mkdtempSync(...)`: the real `~/.compagnon/` is
  * never read nor written.
  *
  * Run: `node --test tests/deck.test.ts`
@@ -84,9 +84,9 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 /** The deck shared by the three ported lwc tests (lwc shares one store too). */
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "lb-deck-test-"));
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-deck-test-"));
 /** The fake project directory of the shared lesson, as lwc used `process.cwd()`. */
-const SHARED_PROJECT = "/tmp/lb-deck-projects/calendar-api";
+const SHARED_PROJECT = "/tmp/compagnon-deck-projects/calendar-api";
 
 after(() => fs.rmSync(HOME, { recursive: true, force: true }));
 
@@ -96,7 +96,7 @@ after(() => fs.rmSync(HOME, { recursive: true, force: true }));
 
 /** Fresh temp deck directory, removed after the test. */
 function tempDeck(t: TestContext): string {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lb-deck-case-")));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-deck-case-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -276,7 +276,7 @@ test("due cards and progress", () => {
 
 test("live lesson hides answers until answered, dashboard answers flow back once", (t) => {
   const dir = tempDeck(t);
-  const lesson = createLesson(dir, { title: "Sidecar lesson" }, "/tmp/lb-deck-projects/sidecar");
+  const lesson = createLesson(dir, { title: "Sidecar lesson" }, "/tmp/compagnon-deck-projects/sidecar");
   const { quizzes } = addItems(dir, {
     lesson_id: lesson.id,
     notes: [{ title: "Trust boundaries", body: "Validate on the server.\n```js\nparse(x)\n```" }],
@@ -329,7 +329,7 @@ test("live lesson hides answers until answered, dashboard answers flow back once
 
 test("progress insights: topics weakest first, fixed mistakes, memory buckets", (t) => {
   const dir = tempDeck(t);
-  const lesson = createLesson(dir, { title: "Insights" }, "/tmp/lb-deck-projects/insights");
+  const lesson = createLesson(dir, { title: "Insights" }, "/tmp/compagnon-deck-projects/insights");
   const { quizzes } = addItems(dir, {
     lesson_id: lesson.id,
     quiz: [
@@ -362,9 +362,9 @@ test("progress insights: topics weakest first, fixed mistakes, memory buckets", 
 
 test("one live lesson per project, newest first", (t) => {
   const dir = tempDeck(t);
-  createLesson(dir, { title: "API lesson" }, "/tmp/lb-deck-projects/api");
-  createLesson(dir, { title: "Web lesson" }, "/tmp/lb-deck-projects/web");
-  createLesson(dir, { title: "API lesson v2" }, "/tmp/lb-deck-projects/api/");
+  createLesson(dir, { title: "API lesson" }, "/tmp/compagnon-deck-projects/api");
+  createLesson(dir, { title: "Web lesson" }, "/tmp/compagnon-deck-projects/web");
+  createLesson(dir, { title: "API lesson v2" }, "/tmp/compagnon-deck-projects/api/");
 
   const lives = liveLessons(dir);
   assert.deepEqual(lives.map((l) => l.project).sort(), ["api", "web"]);
@@ -720,10 +720,10 @@ test("deck.ts stays pure: no home directory, no env, no pi import", () => {
   const source = fs.readFileSync(path.join(PKG_DIR, "extensions", "deck.ts"), "utf8");
   // Scan code only: the doc comments quote the very things they forbid.
   const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  assert.match(code, /import \{ learnBuildDir \} from "\.\/config\.ts";/);
+  assert.match(code, /import \{ compagnonDir \} from "\.\/config\.ts";/);
   assert.doesNotMatch(code, /node:os|homedir|process\.env|LEARN_HOME/);
   assert.doesNotMatch(code, /from "pi"|@mariozechner/);
-  assert.match(code, /export function deckFilePath\(dir: string = learnBuildDir\(\)\): string \{/);
+  assert.match(code, /export function deckFilePath\(dir: string = compagnonDir\(\)\): string \{/);
   // Every mutator takes its directory explicitly, so tests never touch the real one.
   assert.match(code, /export function createLesson\(dir: string,/);
   assert.match(code, /export function writeConcepts\(dir: string,/);
@@ -736,7 +736,7 @@ test("deck.ts stays pure: no home directory, no env, no pi import", () => {
 // ---------------------------------------------------------------------------
 
 test("audit F2: 100 mutations concurrentes de 2 PROCESS distincts — zéro perte", async () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-f2-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-f2-"));
 	const lesson = createLesson(dir, { title: "T", goal: "g" }, "/tmp/x");
 	const childCode = `
 import("${path.resolve("extensions/deck.ts").replace(/\\\\/g, "/")}").then((m) => {
@@ -758,7 +758,7 @@ import("${path.resolve("extensions/deck.ts").replace(/\\\\/g, "/")}").then((m) =
 });
 
 test("audit F2: verrou abandonné (process crashé) récupéré, jamais de blocage", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-f2-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-f2-"));
 	const lockDir = path.join(dir, "deck.json.lock");
 	fs.mkdirSync(lockDir); // crash simulé : personne ne le retirera
 	fs.utimesSync(lockDir, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
@@ -769,7 +769,7 @@ test("audit F2: verrou abandonné (process crashé) récupéré, jamais de bloca
 });
 
 test("audit F2: verrou vivant d'un autre process → fail-open à l'échéance (l'apprentissage ne bloque jamais)", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-f2-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-f2-"));
 	const lockDir = path.join(dir, "deck.json.lock");
 	fs.mkdirSync(lockDir); // détenteur vivant simulé (mtime frais)
 	const t0 = Date.now();
@@ -781,7 +781,7 @@ test("audit F2: verrou vivant d'un autre process → fail-open à l'échéance (
 });
 
 test("audit externe (bonus): answerIndex hors bornes → le quiz est droppé, jamais clampé à 0", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-aidx-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-aidx-"));
 	const lesson = createLesson(dir, { title: "T", goal: "g" }, "/tmp/x");
 	addItems(dir, { lesson_id: lesson.id, quiz: [{ question: "ok?", options: ["a", "b"], answer_index: 1, explanation: "e" }] });
 	// deck hostile : answer_index 5 sur 2 options — clampé à 0 il enseignerait
@@ -791,7 +791,7 @@ test("audit externe (bonus): answerIndex hors bornes → le quiz est droppé, ja
 	db.quizzes[0].answerIndex = 5;
 	fs.writeFileSync(file, JSON.stringify(db));
 	assert.equal(loadDeck(dir).quizzes.length, 0, "quiz corrompu droppé à la normalisation");
-	// et depuis lb_items : makeQuiz rejette déjà l'entrée hors bornes (la
+	// et depuis compagnon_items : makeQuiz rejette déjà l'entrée hors bornes (la
 	// normalisation du fichier est la seconde ligne de défense).
 	assert.throws(() => addItems(dir, { lesson_id: lesson.id, quiz: [{ question: "q", options: ["a", "b"], answer_index: 7, explanation: "e" }] }),
 		/answer_index/, "l'entrée agent hors bornes est rejetée dès makeQuiz");

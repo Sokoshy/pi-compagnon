@@ -4,7 +4,7 @@
  * Three lines at most, plain strings (RPC-safe: no component, no theme, no
  * ANSI), under the editor (`placement: "belowEditor"`):
  *
- *   learnbuild ▸ Sessions · level 2 (ai-writes-with-gaps) · gate on · budget 3
+ *   compagnon ▸ Sessions · level 2 (ai-writes-with-gaps) · gate on · budget 3
  *   deck: 3 due (next: react-effects) · lesson: Sessions · progress: 12 cards
  *   dashboard: http://127.0.0.1:4747
  *
@@ -17,9 +17,9 @@
  *   drops its segment, it never prints "undefined".
  * - `registerWidget` is the glue: capture the context at `session_start` (or
  *   take the one the caller passes) and push the lines with
- *   `ctx.ui.setWidget("learnbuild", lines, { placement: "belowEditor" })`.
+ *   `ctx.ui.setWidget("compagnon", lines, { placement: "belowEditor" })`.
  *   index.ts calls `refresh()` on `turn_end` (doc/06 §« Rafraîchi sur
- *   turn_end ») and on `/learnbuild dashboard`; a missing snapshot never
+ *   turn_end ») and on `/compagnon dashboard`; a missing snapshot never
  *   breaks the session.
  *
  * Modes (doc/08): TUI ✅ renders it; RPC ◐ the same call — `setWidget` is
@@ -31,7 +31,7 @@
  * views of `extensions/deck.ts` and the live state of the extension):
  *
  *   level / levelName   loadConfig().level + dial.ts levelSpec(level).name
- *   gateOn / shipped    the gate handle (armed? ship window of /learnbuild ship open?)
+ *   gateOn / shipped    the gate handle (armed? ship window of /compagnon ship open?)
  *   budget              the gate handle's approved-write budget
  *   stepInfo            the build step the learner is on (optional, e.g. "Sessions")
  *   dueCount            progress(dir).cards_due   (or dueCards(dir).length)
@@ -47,7 +47,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 /** Key the widget is registered under (`ctx.ui.setWidget`). */
-export const WIDGET_KEY = "learnbuild";
+export const WIDGET_KEY = "compagnon";
 
 /** Everything the widget renders. Absent optional fields drop their segment. */
 export interface WidgetSnapshot {
@@ -57,7 +57,7 @@ export interface WidgetSnapshot {
   levelName: string;
   /** Is the gate armed right now? index.ts passes `enabled && !shipped` (doc/05). */
   gateOn: boolean;
-  /** A `/learnbuild ship` window is open (the gate is bypassed until it ends). */
+  /** A `/compagnon ship` window is open (the gate is bypassed until it ends). */
   shipped: boolean;
   /** Approved-write budget left in the armed gate (0 = writes still need approval). */
   budget: number;
@@ -101,7 +101,7 @@ function whole(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : null;
 }
 
-/** "learnbuild ▸ <step> · level <n> (<name>) · gate <on|off>[ (shipped)][ · budget <n>]" */
+/** "compagnon ▸ <step> · level <n> (<name>) · gate <on|off>[ (shipped)][ · budget <n>]" */
 function headerLine(s: Partial<WidgetSnapshot>): string {
   const parts: string[] = [];
 
@@ -126,7 +126,7 @@ function headerLine(s: Partial<WidgetSnapshot>): string {
     parts.push(gate);
   }
 
-  return parts.length > 0 ? `learnbuild ▸ ${parts.join(" · ")}` : "learnbuild";
+  return parts.length > 0 ? `compagnon ▸ ${parts.join(" · ")}` : "compagnon";
 }
 
 /** "deck: <n> due (next: <tag>) · lesson: <title> · progress: <n> cards" */
@@ -175,7 +175,7 @@ function drawsWidget(mode: unknown): boolean {
 }
 
 /**
- * Register the `learnbuild` widget and return the handle index.ts drives.
+ * Register the `compagnon` widget and return the handle index.ts drives.
  *
  * The context is captured on `session_start` so a caller that only has a
  * snapshot can still repaint; `refresh`/`clear` also accept the live context

@@ -1,6 +1,6 @@
 # Third-party notices
 
-`pi-learn-build` is a mix of three MIT-licensed projects, adapted for pi. The MIT
+`pi-compagnon` is a mix of three MIT-licensed projects, adapted for pi. The MIT
 License requires that their copyright notices and permission notices travel with
 copies and substantial portions of the adapted work.
 
@@ -13,8 +13,8 @@ copies and substantial portions of the adapted work.
 What is adapted from each source:
 
 - **vibe-wise** — the learning behavior and checkpoints, the onboarding flow, and
-  the `.vibe-wise/` learner state. Ported in this version as
-  `skills/learn-build/SKILL.md`, `behavior.md`, `onboarding.md` and
+  the `.compagnon/` learner state. Ported in this version as
+  `skills/compagnon/SKILL.md`, `behavior.md`, `onboarding.md` and
   `state-templates.md`, adapted to pi tools, pi questions, and a skill-only package.
 - **socratiskill** — the autonomy dial and the mechanical gate. Not ported yet;
   planned for a later phase.

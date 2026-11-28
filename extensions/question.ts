@@ -1,10 +1,10 @@
 /**
- * lb_question — checkpoint & onboarding picker for pi-learn-build.
+ * compagnon_question — checkpoint & onboarding picker for pi-compagnon.
  *
  * ONE question, 2-4 options with optional descriptions, plus a final
  * "Type something." entry (free-form answer) in the TUI component. Adapted
  * from pi's examples/extensions/question.ts, degraded per mode instead of
- * blocking (doc/08 §Règles de code 1-2, doc/02 §Tool lb_question):
+ * blocking (doc/08 §Règles de code 1-2, doc/02 §Tool compagnon_question):
  *
  *   TUI        -> ctx.ui.custom() picker (no timeout: a human is watching);
  *                 ctx.ui.select() fallback if custom() is unavailable;
@@ -39,7 +39,7 @@ import { Type } from "typebox";
 // Contract
 // ---------------------------------------------------------------------------
 
-export interface LbQuestionDetails {
+export interface CompagnonQuestionDetails {
 	question: string;
 	header?: string;
 	options: string[];
@@ -55,17 +55,17 @@ export interface QuestionToolOptions {
 	onApproval?: (question: string, label: string) => "delegate" | "grant";
 }
 
-interface LbQuestionOption {
+interface CompagnonQuestionOption {
 	label: string;
 	description?: string;
 }
 
 type Grants = "implement";
 
-interface LbQuestionParams {
+interface CompagnonQuestionParams {
 	question: string;
 	header?: string;
-	options: LbQuestionOption[];
+	options: CompagnonQuestionOption[];
 	grants?: Grants;
 }
 
@@ -90,7 +90,7 @@ const OptionSchema = Type.Object({
 	),
 });
 
-const LbQuestionParamsSchema = Type.Object({
+const CompagnonQuestionParamsSchema = Type.Object({
 	question: Type.String({
 		description: "The single checkpoint or onboarding question to ask (never a reasoning question)",
 	}),
@@ -117,12 +117,12 @@ const LbQuestionParamsSchema = Type.Object({
 function detailsFor(
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 	answer: string | null,
 	wasCustom: boolean,
 	grantedImplement: boolean,
-): LbQuestionDetails {
-	const details: LbQuestionDetails = {
+): CompagnonQuestionDetails {
+	const details: CompagnonQuestionDetails = {
 		question,
 		options: options.map((option) => option.label),
 		answer,
@@ -133,7 +133,7 @@ function detailsFor(
 	return details;
 }
 
-function textResult(text: string, details: LbQuestionDetails) {
+function textResult(text: string, details: CompagnonQuestionDetails) {
 	return { content: [{ type: "text" as const, text }], details };
 }
 
@@ -141,7 +141,7 @@ function errorResult(
 	text: string,
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 ) {
 	return {
 		content: [{ type: "text" as const, text }],
@@ -153,7 +153,7 @@ function errorResult(
 function selectedResult(
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 	index: number,
 	grants: Grants | undefined,
 	delegated = false,
@@ -170,7 +170,7 @@ function selectedResult(
 function writtenResult(
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 	answer: string,
 ) {
 	return textResult(
@@ -182,7 +182,7 @@ function writtenResult(
 function cancelledResult(
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 ) {
 	return textResult(
 		"User cancelled the picker.",
@@ -193,7 +193,7 @@ function cancelledResult(
 function noAnswerResult(
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 ) {
 	return textResult(NO_ANSWER_HINT, detailsFor(question, header, options, null, false, false));
 }
@@ -205,7 +205,7 @@ function noAnswerResult(
 function headlessResult(
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 ) {
 	const lines = [
 		"Ask this question in plain text with numbered options (1., 2., …), then END YOUR TURN and wait for the user's explicit reply.",
@@ -228,19 +228,19 @@ function headlessResult(
 function validateQuestion(
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 ): string | null {
 	if (!question) {
-		return "lb_question: question is empty. Pass exactly one checkpoint or onboarding question.";
+		return "compagnon_question: question is empty. Pass exactly one checkpoint or onboarding question.";
 	}
 	if (header && [...header].length > MAX_HEADER_LENGTH) {
-		return `lb_question: header must be ${MAX_HEADER_LENGTH} characters or fewer (got ${[...header].length}). Shorten it, e.g. "Design".`;
+		return `compagnon_question: header must be ${MAX_HEADER_LENGTH} characters or fewer (got ${[...header].length}). Shorten it, e.g. "Design".`;
 	}
 	if (options.length < MIN_OPTIONS) {
-		return `lb_question: at least ${MIN_OPTIONS} options are required (got ${options.length}). One option cannot confirm anything — ask a numbered question in chat instead.`;
+		return `compagnon_question: at least ${MIN_OPTIONS} options are required (got ${options.length}). One option cannot confirm anything — ask a numbered question in chat instead.`;
 	}
 	if (options.length > MAX_OPTIONS) {
-		return `lb_question: at most ${MAX_OPTIONS} options are allowed (got ${options.length}). Merge the extra choices, or ask the open question in chat as free text.`;
+		return `compagnon_question: at most ${MAX_OPTIONS} options are allowed (got ${options.length}). Merge the extra choices, or ask the open question in chat as free text.`;
 	}
 	return null;
 }
@@ -253,7 +253,7 @@ function dialogTitle(header: string | undefined, question: string): string {
 // TUI: custom picker (options + descriptions + "Type something.")
 // ---------------------------------------------------------------------------
 
-type DisplayOption = LbQuestionOption & { isOther?: boolean };
+type DisplayOption = CompagnonQuestionOption & { isOther?: boolean };
 
 type TuiChoice =
 	| { kind: "option"; answer: string; index: number }
@@ -269,7 +269,7 @@ async function pickWithTui(
 	ctx: ExtensionContext,
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 ): Promise<TuiChoice | undefined> {
 	const allOptions: DisplayOption[] = [...options, { label: CUSTOM_OPTION_LABEL, isOther: true }];
 
@@ -434,7 +434,7 @@ async function askInTui(
 	ctx: ExtensionContext,
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 	grants: Grants | undefined,
 	onApproval?: QuestionToolOptions["onApproval"],
 ) {
@@ -482,7 +482,7 @@ async function askInRpc(
 	signal: AbortSignal | undefined,
 	question: string,
 	header: string | undefined,
-	options: LbQuestionOption[],
+	options: CompagnonQuestionOption[],
 	grants: Grants | undefined,
 	onApproval?: QuestionToolOptions["onApproval"],
 ) {
@@ -538,26 +538,26 @@ function delegation(
 
 export function registerQuestionTool(pi: ExtensionAPI, opts: QuestionToolOptions = {}): void {
 	pi.registerTool({
-		name: "lb_question",
-		label: "Learn Build Question",
+		name: "compagnon_question",
+		label: "Compagnon Question",
 		description:
 			"Ask the learner ONE checkpoint or onboarding question and let them pick from 2-4 options. Use it for Design or Implementation confirmations and onboarding choices only; open reasoning questions belong in chat as free text. The learner can also type a free-form answer. Interactive and RPC sessions show a picker; headless modes return plain-text instructions instead of blocking.",
 		promptSnippet:
 			"Ask the learner one checkpoint or onboarding question with 2-4 options (picker, or plain-text fallback)",
 		promptGuidelines: [
-			"Use lb_question only for Design or Implementation confirmations and onboarding choices; open reasoning questions go in chat as free text.",
-			"Write the checkpoint summary in chat before calling lb_question; the picker shows only the question and its options.",
-			'Set grants: "implement" on lb_question when asking an Implementation checkpoint, so the user\'s approval unlocks the write budget.',
+			"Use compagnon_question only for Design or Implementation confirmations and onboarding choices; open reasoning questions go in chat as free text.",
+			"Write the checkpoint summary in chat before calling compagnon_question; the picker shows only the question and its options.",
+			'Set grants: "implement" on compagnon_question when asking an Implementation checkpoint, so the user\'s approval unlocks the write budget.',
 		],
-		parameters: LbQuestionParamsSchema,
+		parameters: CompagnonQuestionParamsSchema,
 		executionMode: "sequential",
 		exposure: "model-only",
 
-		async execute(_toolCallId, params: LbQuestionParams, signal, _onUpdate, ctx) {
+		async execute(_toolCallId, params: CompagnonQuestionParams, signal, _onUpdate, ctx) {
 			const question = typeof params.question === "string" ? params.question.trim() : "";
 			const header =
 				typeof params.header === "string" && params.header.trim() ? params.header.trim() : undefined;
-			const options: LbQuestionOption[] = Array.isArray(params.options) ? params.options : [];
+			const options: CompagnonQuestionOption[] = Array.isArray(params.options) ? params.options : [];
 			const grants: Grants | undefined = params.grants === "implement" ? "implement" : undefined;
 
 			const problem = validateQuestion(question, header, options);
@@ -579,7 +579,7 @@ export function registerQuestionTool(pi: ExtensionAPI, opts: QuestionToolOptions
 				typeof args.header === "string" && args.header.trim() ? args.header.trim() : undefined;
 			const opts = Array.isArray(args.options) ? args.options : [];
 
-			let text = theme.fg("toolTitle", theme.bold("lb_question "));
+			let text = theme.fg("toolTitle", theme.bold("compagnon_question "));
 			if (header) text += theme.fg("accent", `[${header}] `);
 			text += theme.fg("muted", question);
 			if (opts.length) {
@@ -591,14 +591,14 @@ export function registerQuestionTool(pi: ExtensionAPI, opts: QuestionToolOptions
 		},
 
 		renderResult(result, _options, theme, context) {
-			const details = result.details as LbQuestionDetails | undefined;
+			const details = result.details as CompagnonQuestionDetails | undefined;
 			const raw = result.content[0];
 			const fallbackText = raw?.type === "text" ? raw.text : "";
 			const failed =
 				context?.isError === true || (result as { isError?: boolean }).isError === true;
 
 			if (failed) {
-				return new Text(theme.fg("error", fallbackText || "lb_question failed"), 0, 0);
+				return new Text(theme.fg("error", fallbackText || "compagnon_question failed"), 0, 0);
 			}
 			if (!details) {
 				return new Text(fallbackText, 0, 0);

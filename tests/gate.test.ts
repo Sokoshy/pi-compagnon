@@ -51,7 +51,7 @@ const PKG_DIR = path.resolve(import.meta.dirname, "..");
 const NOW = 1_800_000_000_000; // fixed clock: ship windows are deterministic
 
 /** Throw-away project root: no `.git`, so nothing here is a gate-exempt path. */
-const CWD = fs.mkdtempSync(path.join(os.tmpdir(), "lb-gate-dial-"));
+const CWD = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-gate-dial-"));
 after(() => fs.rmSync(CWD, { recursive: true, force: true }));
 
 /** Every tool the gate blocks when armed (doc/05), bash included. */
@@ -219,8 +219,8 @@ function shippedGate(): GateState {
 function assertGateReason(reason: string | undefined, label: string): void {
   assert.ok(reason, `${label}: deny without a reason`);
   assert.match(reason, /checkpoint/i, `${label}: reason does not name the checkpoint: ${reason}`);
-  assert.match(reason, /\/learnbuild ship/i, `${label}: reason does not name /learnbuild ship: ${reason}`);
-  assert.match(reason, /\/learnbuild gate off/i, `${label}: reason does not name /learnbuild gate off: ${reason}`);
+  assert.match(reason, /\/compagnon ship/i, `${label}: reason does not name /compagnon ship: ${reason}`);
+  assert.match(reason, /\/compagnon gate off/i, `${label}: reason does not name /compagnon gate off: ${reason}`);
 }
 
 /** Every shape-check deny must cite the level and the hint ladder (doc/05). */
@@ -653,7 +653,7 @@ function wiringGuard(toolName: string, input: WriteInput): { block: true; reason
 test("wiring: level ≥ 3 denies shell commands that write a code file", () => {
   const denied = [
     "cat > src/app.ts <<'EOF'\nexport function f(){a();b();c();d();}\nEOF",
-    "cp x .vibe-wise/evil.ts",
+    "cp x .compagnon/evil.ts",
     "tee src/app.ts",
     "sed -i s/a/b/ src/app.ts",
     "mv legacy.ts src/app.ts",
@@ -672,7 +672,7 @@ test("wiring: level ≥ 3 lets read-only shell and non-code targets alone", () =
     "npm test",
     "git status",
     "grep -rn total src",
-    "echo hi > .vibe-wise/notes.md", // writes notes, no code file named
+    "echo hi > .compagnon/notes.md", // writes notes, no code file named
   ];
   for (const command of allowed) {
     assert.equal(wiringGuard("bash", { command }), undefined, `must pass: ${command}`);
@@ -683,13 +683,13 @@ test("wiring: level ≥ 3 denies copy/move of a code file and every undo", () =>
   for (const toolName of ["copy", "move"]) {
     assert.ok(wiringGuard(toolName, { path: path.join(CWD, "src", "app.ts") }), `${toolName} on code`);
     assert.equal(
-      wiringGuard(toolName, { path: path.join(CWD, ".vibe-wise", "notes.md") }),
+      wiringGuard(toolName, { path: path.join(CWD, ".compagnon", "notes.md") }),
       undefined,
       `${toolName} on notes`,
     );
   }
   assert.ok(wiringGuard("undo_last_change", { path: path.join(CWD, "src", "app.ts") }));
-  assert.ok(wiringGuard("undo_last_change", { path: path.join(CWD, ".vibe-wise", "notes.md") }));
+  assert.ok(wiringGuard("undo_last_change", { path: path.join(CWD, ".compagnon", "notes.md") }));
   // the added-text tools are the dial's business, not this guard's
   assert.equal(wiringGuard("write", { path: path.join(CWD, "src", "app.ts"), content: BODY_TS }), undefined);
 });
@@ -762,7 +762,7 @@ test("bash: an exempt destination passes without spending the budget", () => {
   const result = decide(
     state,
     "bash",
-    { command: "echo hi > .vibe-wise/notes.md" },
+    { command: "echo hi > .compagnon/notes.md" },
     { cwd: CWD, pkgDir: PKG_DIR, now: NOW },
   );
   assert.equal(result.block, false);
@@ -882,15 +882,15 @@ test("audit F1: les vrais fd-dup restent non mutants (non-régression)", () => {
 
 test("audit n°3 F1: un redirect exempt ne blanchit JAMAIS un mot mutant", () => {
 	for (const cmd of [
-		"rm -rf /tmp/important > .vibe-wise/log.txt",
-		"rm -rf /tmp/important 2> .vibe-wise/err.txt",
-		"rm /tmp/a /tmp/b > .vibe-wise/l",
-		"rm -rf /tmp/important > .vibe-wise/l; echo ok",
-		"echo x > .vibe-wise/l; rm -rf /tmp/important",
-		"echo x > .vibe-wise/l && rm -rf /tmp/important",
-		"mv /tmp/important .vibe-wise/stolen",
-		"cp /etc/passwd .vibe-wise/stolen",
-		"rsync /tmp/important .vibe-wise/stolen",
+		"rm -rf /tmp/important > .compagnon/log.txt",
+		"rm -rf /tmp/important 2> .compagnon/err.txt",
+		"rm /tmp/a /tmp/b > .compagnon/l",
+		"rm -rf /tmp/important > .compagnon/l; echo ok",
+		"echo x > .compagnon/l; rm -rf /tmp/important",
+		"echo x > .compagnon/l && rm -rf /tmp/important",
+		"mv /tmp/important .compagnon/stolen",
+		"cp /etc/passwd .compagnon/stolen",
+		"rsync /tmp/important .compagnon/stolen",
 	]) {
 		const st = armedGate();
 		const r = decide(st, "bash", { command: cmd }, { cwd: CWD, pkgDir: PKG_DIR, now: NOW });
@@ -901,14 +901,14 @@ test("audit n°3 F1: un redirect exempt ne blanchit JAMAIS un mot mutant", () =>
 
 test("audit n°3 F1: les exemptions légitimes tiennent (redirect pur, intra-zone)", () => {
 	for (const cmd of [
-		"echo hi > .vibe-wise/notes.md", // exemption d'origine
-		"echo a > .vibe-wise/x; echo b > .vibe-wise/y", // compound tout-exempt
-		"rm .vibe-wise/old.md", // cohérence nouvelle : rm DANS la zone
-		"mkdir .vibe-wise/sub",
-		"touch .vibe-wise/f",
-		"mv .vibe-wise/a .vibe-wise/b", // sources ET destination intra-zone
-		"chmod 755 .vibe-wise/f",
-		"curl http://example.com -o .vibe-wise/x",
+		"echo hi > .compagnon/notes.md", // exemption d'origine
+		"echo a > .compagnon/x; echo b > .compagnon/y", // compound tout-exempt
+		"rm .compagnon/old.md", // cohérence nouvelle : rm DANS la zone
+		"mkdir .compagnon/sub",
+		"touch .compagnon/f",
+		"mv .compagnon/a .compagnon/b", // sources ET destination intra-zone
+		"chmod 755 .compagnon/f",
+		"curl http://example.com -o .compagnon/x",
 	]) {
 		const st = armedGate();
 		const r = decide(st, "bash", { command: cmd }, { cwd: CWD, pkgDir: PKG_DIR, now: NOW });

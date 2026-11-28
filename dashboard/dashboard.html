@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>pi-learn-build</title>
-<script>try { const t = localStorage.getItem('pi-learn-build.theme'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<title>pi-compagnon</title>
+<script>try { const t = localStorage.getItem('pi-compagnon.theme'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 <style>
   /* One white canvas, quiet neutrals; color only where it means something (live, right, wrong).
      System fonts only — zero font files, zero external requests (doc/06, invariant 8). */
@@ -313,7 +313,7 @@
   </nav>
   <div class="canvas">
     <header class="bar">
-      <div class="brand">pi-learn-build <span id="viewName"></span></div>
+      <div class="brand">pi-compagnon <span id="viewName"></span></div>
       <div class="bar-meta">
         <span id="due"></span><span id="streak" class="tnum"></span>
       </div>
@@ -367,7 +367,7 @@ async function refresh() {
   S = await api('/api/state');
   S.lives = S.lives || []; S.quizzes = S.quizzes || []; S.due = S.due || [];
   const open = S.lives.reduce((n, l) => n + l.quizzes.filter((q) => !q.answered).length, 0);
-  document.title = open ? `(${open}) pi-learn-build` : 'pi-learn-build';
+  document.title = open ? `(${open}) pi-compagnon` : 'pi-compagnon';
   $('#liveFlag').hidden = !S.lives.some((l) => l.status === 'live');
   const p = S.progress;
   $('#dueFlag').hidden = !p.cards_due;
@@ -385,7 +385,7 @@ function paintThemeBtn() {
 $('#themeBtn').onclick = () => {
   const next = isDark() ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
-  try { localStorage.setItem('pi-learn-build.theme', next); } catch { /* private mode: the choice lasts for this tab */ }
+  try { localStorage.setItem('pi-compagnon.theme', next); } catch { /* private mode: the choice lasts for this tab */ }
   paintThemeBtn();
 };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintThemeBtn);
@@ -846,7 +846,7 @@ setInterval(async () => {
 }, 2000);
 
 refresh().then(() => { lastStamp = S.stamp; go(S.lives.length ? 'live' : S.progress.cards_due ? 'review' : S.quizzes.length ? 'quiz' : 'lessons'); })
-  .catch((e) => { $('#view').innerHTML = empty('live', 'Cannot reach the pi-learn-build server', esc(e.message)); });
+  .catch((e) => { $('#view').innerHTML = empty('live', 'Cannot reach the pi-compagnon server', esc(e.message)); });
 </script>
 </body>
 </html>

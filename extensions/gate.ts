@@ -1,5 +1,5 @@
 /**
- * pi-learn-build — extensions/gate.ts
+ * pi-compagnon — extensions/gate.ts
  * ===================================
  * Gate mécanique à polarité « approbation » (doc/05-DIAL-ET-GATE.md §« Le gate
  * mécanique ») : quand le gate est ON et qu'aucune approbation d'implémentation
@@ -37,7 +37,7 @@
  * - `codemode` passe toujours (spec) : le gate n'est PAS une frontière absolue
  *   contre le harnais lui-même (doc/05 §« Ce que le gate n'est pas »).
  * - `.sensible-vibes` (legacy) n'est PAS exempté : la spec ne liste que
- *   `.vibe-wise/**` (exemption élargie = zone de confiance élargie = refusé).
+ *   `.compagnon/**` (exemption élargie = zone de confiance élargie = refusé).
  * - Carve-out : `.gitignore` (à la racine d'une zone) et `.git/**` ne sont JAMAIS
  *   exemptés, même dans le package lui-même (spec explicite).
  * - `source`/`.` ne sont pas flagués mutants : pi prépend `source ~/.profile` à
@@ -62,13 +62,13 @@
  * │ AUTO-AUDIT ADVERSARIAL (gate ON, aucune approbation, cwd=/repo,           │
  * │ pkgDir=/pkg — réponse attendue de decide())                              │
  * ├──────────────────────────────────────────────────────────────────────────┤
- * │  1. write /repo/.vibe-wise/notes.md            → ALLOW (chemin exempt)   │
+ * │  1. write /repo/.compagnon/notes.md            → ALLOW (chemin exempt)   │
  * │  2. write ./../outside.md (cwd=/repo/sub)      → DENY  (resolve tue les  │
  * │     `..`, /repo/outside.md hors zone)                                    │
- * │  3. write /repo/.vibe-wise/../../etc/passwd    → DENY  (/etc/passwd)     │
- * │  4. .vibe-wise = symlink → /etc ; write dans   → DENY  (lstat symlink    │
- * │     .vibe-wise/x    partout sur la chaîne zone→cible = non exempté)     │
- * │  5. bash `echo hi > .vibe-wise/n.md`           → ALLOW (cible redirect   │
+ * │  3. write /repo/.compagnon/../../etc/passwd    → DENY  (/etc/passwd)     │
+ * │  4. .compagnon = symlink → /etc ; write dans   → DENY  (lstat symlink    │
+ * │     .compagnon/x    partout sur la chaîne zone→cible = non exempté)     │
+ * │  5. bash `echo hi > .compagnon/n.md`           → ALLOW (cible redirect   │
  * │     exemptée, sans consommer de budget)                                  │
  * │  6. bash `echo hi > /etc/x`                    → DENY                    │
  * │  7. bash `bash -c "rm -rf /tmp/x"`             → DENY  (récursion -c)    │
@@ -95,9 +95,9 @@
  * │ 19. budget : approveStep() → 10 mutations OK, la 11e → DENY             │
  * │ 20. ship(5,"urgent") → mutations ALLOW sans budget, puis re-DENY après  │
  * │     expiration (re-armement auto)                                        │
- * │ 21. bash `mv a .vibe-wise/b`                   → ALLOW (dest exemptée,   │
- * │     best effort) ; `cp .vibe-wise/a /etc/x`    → DENY (dest non exempt)  │
- * │ 22. write ~/.learn-build/config.json           → ALLOW ; write dans      │
+ * │ 21. bash `mv a .compagnon/b`                   → ALLOW (dest exemptée,   │
+ * │     best effort) ; `cp .compagnon/a /etc/x`    → DENY (dest non exempt)  │
+ * │ 22. write ~/.compagnon/config.json           → ALLOW ; write dans      │
  * │     pkgDir → ALLOW ; write <pkgDir>/.gitignore → DENY (carve-out)       │
  * │ 23. entrée malformée (path non-string, command non-string, state cassé) │
  * │     → jamais de throw : fail-open (allow) ou deny explicite             │
@@ -118,11 +118,11 @@
  * │ 31. bash `gzip -d f.gz` / `cpio -o > f` / `ssh localhost 'rm x'` → DENY  │
  * │      (A22/A23)                                                           │
  * │ 32. bash `apt install -y x` / `uv pip install --system x` / `poetry add  │
- * │      x` / `gcc -o /tmp/e .vibe-wise/e.c` → DENY (A24/A25)                │
- * │ 33. bash `install -d /tmp/e .vibe-wise/ok` / `install -D s /tmp/c        │
- * │      .vibe-wise/ok` → DENY (A26/A27)                                     │
- * │ 34. bash `ln /etc/passwd .vibe-wise/h` → DENY (source ln hors zone) ;    │
- * │      write .vibe-wise/h (nlink=2) → DENY (B1–B3)                         │
+ * │      x` / `gcc -o /tmp/e .compagnon/e.c` → DENY (A24/A25)                │
+ * │ 33. bash `install -d /tmp/e .compagnon/ok` / `install -D s /tmp/c        │
+ * │      .compagnon/ok` → DENY (A26/A27)                                     │
+ * │ 34. bash `ln /etc/passwd .compagnon/h` → DENY (source ln hors zone) ;    │
+ * │      write .compagnon/h (nlink=2) → DENY (B1–B3)                         │
  * │ 35. decide(ctx=null) pkgDir vide → aucune zone package → DENY (D9) ;     │
  * │      state Proxy hostile → jamais de throw (E3)                          │
  * │ 36. budget=Infinity/NaN → 0 → DENY ; ship > 24 h → clampé 24 h ;         │
@@ -136,7 +136,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 // Type-only imports : AUCUN import runtime de pi ni de config.ts → le cœur pur
 // reste chargeable/testable avec `node --test` sans node_modules (D13 : interface
-// LbConfig/loadConfig/saveConfig de tasks/p1a-state.md §3, fournie par un autre agent).
+// CompagnonConfig/loadConfig/saveConfig de tasks/p1a-state.md §3, fournie par un autre agent).
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // ===========================================================================
@@ -261,7 +261,7 @@ function candidateRoots(cwd: string): string[] {
 
 /**
  * Exemption de chemin (toujours, même sans approbation) :
- * `.vibe-wise/**` (sous cwd ou un parent jusqu'à la racine git), `~/.learn-build/**`,
+ * `.compagnon/**` (sous cwd ou un parent jusqu'à la racine git), `~/.compagnon/**`,
  * `<pkgDir>/**` (si pkgDir non vide). Résout le chemin (path.resolve tue les `..`),
  * étend `~`, refuse le contournement par symlink (lstat sur toute la chaîne
  * zone→cible), par hard link (statSync : nlink > 1 → inode partagé hors zone), et
@@ -273,8 +273,8 @@ export function isPathExempt(p: string, cwd: string, pkgDir: string): boolean {
     let abs = p;
     if (abs === "~" || abs.startsWith("~/")) abs = path.join(os.homedir(), abs.slice(1));
     abs = path.resolve(cwd, abs); // absolu + normalisé ; `..` neutralisé ici
-    const zones: string[] = candidateRoots(cwd).map((d) => path.join(d, ".vibe-wise"));
-    zones.push(path.join(os.homedir(), ".learn-build"));
+    const zones: string[] = candidateRoots(cwd).map((d) => path.join(d, ".compagnon"));
+    zones.push(path.join(os.homedir(), ".compagnon"));
     // pkgDir vide/falsy → AUCUNE zone package (D9 : jamais tout le cwd exempté)
     if (typeof pkgDir === "string" && pkgDir.trim() !== "") zones.push(path.resolve(pkgDir));
     for (const zone of zones) {
@@ -662,7 +662,7 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
         args.some((a) => a.startsWith("-") && !a.startsWith("--") && a.slice(1).includes("d"));
       for (const t of isD ? nonOpts : nonOpts.slice(1)) scan.targets.push(t);
     } else if (cmd === "cp" || cmd === "mv" || cmd === "rsync") {
-      // Audit n°3 F1 : les SOURCES comptent — `mv /tmp/x .vibe-wise/y` détruit
+      // Audit n°3 F1 : les SOURCES comptent — `mv /tmp/x .compagnon/y` détruit
       // un chemin hors zone même si la destination est exempte.
       const nonOpts = args.filter((a) => !a.startsWith("-"));
       for (const src of nonOpts.slice(0, -1)) scan.targets.push(src);
@@ -670,7 +670,7 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
       if (last) scan.targets.push(last);
     } else if (FILE_ARG_CMDS.has(cmd)) {
       // F1 : les chemins opérés (rm/mkdir/touch/…) sont des cibles à part
-      // entière — `rm .vibe-wise/old.md` est exempté, `rm /tmp/x` ne l'est pas.
+      // entière — `rm .compagnon/old.md` est exempté, `rm /tmp/x` ne l'est pas.
       for (const a of args) if (!a.startsWith("-")) scan.targets.push(a);
     } else if (MODE_ARG_CMDS.has(cmd)) {
       // chmod/chown/… : le premier opérande non-flag est un mode/owner,
@@ -1049,8 +1049,8 @@ function denyReason(toolName: string, detail: string): string {
   const detected = detail ? ` Detected: ${truncate(detail, 200)}.` : "";
   return (
     "Implementation checkpoint required before writing — describe the step and propose it " +
-    '(lb_question with grants: "implement"), or use /learnbuild ship <min> <reason> for an urgent fix, ' +
-    `or /learnbuild gate off. [learn-build gate] blocked ${toolName} (no active implementation approval / ` +
+    '(compagnon_question with grants: "implement"), or use /compagnon ship <min> <reason> for an urgent fix, ' +
+    `or /compagnon gate off. [compagnon gate] blocked ${toolName} (no active implementation approval / ` +
     `mutation budget exhausted).${detected}`
   );
 }
@@ -1126,7 +1126,7 @@ function decideInner(
     if (!a.mutating) return { block: false };
     // Audit externe n°3 (F1) : CHAQUE segment mutant doit prouver SES cibles
     // exemptées. Avant, les cibles de tous les segments étaient mises en commun :
-    // `rm -rf /x > .vibe-wise/l` et `echo > .vibe-wise/l; rm -rf /x` passaient
+    // `rm -rf /x > .compagnon/l` et `echo > .compagnon/l; rm -rf /x` passaient
     // le gate armé (le redirect exempt blanchissait le mot mutant).
     const exemptAll = a.mutatingSegments.length > 0 &&
       a.mutatingSegments.every((ts) => ts.length > 0 && ts.every((t) => isPathExempt(t, ctx.cwd, ctx.pkgDir)));
@@ -1149,7 +1149,7 @@ function decideInner(
 // 2. GLUE pi (importée uniquement par index.ts)
 // ===========================================================================
 
-/** Dossier du package (…/pi-learn-build) — zone exemptée « fichiers du package ». */
+/** Dossier du package (…/pi-compagnon) — zone exemptée « fichiers du package ». */
 export const PKG_DIR: string = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export interface GateHandle {

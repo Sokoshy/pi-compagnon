@@ -1,5 +1,5 @@
 /**
- * Proactive capture for pi-learn-build — a pure module.
+ * Proactive capture for pi-compagnon — a pure module.
  *
  * `turn_end` flush of what a turn mechanically DID (doc/09 §capture.ts,
  * doc/10 §Phase 4, doc/00 §"Mémoire honnête"): successful file mutations,
@@ -292,7 +292,7 @@ export function flushCapture(deckDir: string, input: CaptureInput): CaptureResul
 // ===========================================================================
 
 /**
- * One dated line for `.vibe-wise/progress.md`, or `null` when the turn did
+ * One dated line for `.compagnon/progress.md`, or `null` when the turn did
  * not touch a file:
  *
  *     YYYY-MM-DD · build · 3 file(s): src/a.ts, src/b.ts, docs/c.md

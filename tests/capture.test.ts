@@ -22,7 +22,7 @@
  *    list for callers/tests, and the phase-1 pointers unchanged.
  *
  * Every test works in `fs.mkdtempSync(...)` AND points `$HOME` at a temp
- * directory: the real `~/.learn-build/` is never read nor written.
+ * directory: the real `~/.compagnon/` is never read nor written.
  *
  * Run: `node --test tests/capture.test.ts`
  */
@@ -59,18 +59,18 @@ import {
 } from "../extensions/deck.ts";
 import type { DeckData, Lesson, Quiz } from "../extensions/deck.ts";
 
-const SKILL_DIR = "/pkg/skills/learn-build";
+const SKILL_DIR = "/pkg/skills/compagnon";
 
 /** Fresh temp deck directory, removed after the test. */
 function tempDeck(t: TestContext): string {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lb-capture-case-")));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-capture-case-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
 /** Fresh temp `$HOME` (os.homedir() honours it on POSIX), restored after. */
 function tempHome(t: TestContext): string {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lb-capture-home-")));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-capture-home-")));
   const previous = process.env.HOME;
   process.env.HOME = home;
   t.after(() => {
@@ -447,7 +447,7 @@ test("captureNote: three distinct paths at most, count is the mutation count", (
 
 test("restore: shaky concepts come from concepts.json, max 5, worst first", (t) => {
   const home = tempHome(t);
-  const globalDir = path.join(home, ".learn-build");
+  const globalDir = path.join(home, ".compagnon");
   fs.mkdirSync(globalDir, { recursive: true });
   fs.writeFileSync(
     conceptsFilePath(globalDir),
@@ -467,16 +467,16 @@ test("restore: shaky concepts come from concepts.json, max 5, worst first", (t) 
   assert.equal(shaky.length, SHAKY_CONCEPTS_LIMIT);
   assert.equal(shakyConceptsLine(shaky), "Shaky concepts to re-anchor (max 5): alpha, beta, delta, epsilon, zeta");
 
-  const message = buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR);
+  const message = buildRestoreMessage("/proj/.compagnon", SKILL_DIR);
   assert.ok(message.endsWith("Shaky concepts to re-anchor (max 5): alpha, beta, delta, epsilon, zeta"));
-  assert.ok(message.includes("State directory: /proj/.vibe-wise"), "phase-1 pointers stay intact");
+  assert.ok(message.includes("State directory: /proj/.compagnon"), "phase-1 pointers stay intact");
   assert.ok(!message.includes("solid_one"));
   assert.ok(!message.includes("exposed_one"));
 });
 
 test("restore: an absent concepts.json is derived from the deck", (t) => {
   const home = tempHome(t);
-  const globalDir = path.join(home, ".learn-build");
+  const globalDir = path.join(home, ".compagnon");
   const lesson = createLesson(globalDir, { title: "Rate limits" }, "/tmp/project");
   const { quizzes } = addItems(globalDir, {
     lesson_id: lesson.id,
@@ -492,7 +492,7 @@ test("restore: an absent concepts.json is derived from the deck", (t) => {
   answerQuiz(globalDir, { quiz_id: quizzes[0].id, chosen_index: 1 }); // a miss is shaky
   assert.equal(fs.existsSync(conceptsFilePath(globalDir)), false);
 
-  const message = buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR);
+  const message = buildRestoreMessage("/proj/.compagnon", SKILL_DIR);
   assert.ok(
     message.endsWith("Shaky concepts to re-anchor (max 5): rate-limiting"),
     `derived shaky line expected, got: ${message.slice(-120)}`,
@@ -501,53 +501,53 @@ test("restore: an absent concepts.json is derived from the deck", (t) => {
 
 test("restore: no shaky concept, no line — and a corrupt file is fail-open", (t) => {
   const home = tempHome(t);
-  const globalDir = path.join(home, ".learn-build");
+  const globalDir = path.join(home, ".compagnon");
   fs.mkdirSync(globalDir, { recursive: true });
   fs.writeFileSync(
     conceptsFilePath(globalDir),
     JSON.stringify({ solid_one: { level: "solid", firstTry: 0.9 }, exposed_one: { level: "exposed", firstTry: null } }),
   );
-  const message = buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR);
+  const message = buildRestoreMessage("/proj/.compagnon", SKILL_DIR);
   assert.ok(!message.includes("Shaky concepts"));
   assert.ok(message.includes("Restarting or compacting is not approval."));
 
   fs.writeFileSync(conceptsFilePath(globalDir), "{ not json", "utf8");
   assert.deepEqual(readShakyConcepts(), []);
-  assert.ok(!buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR).includes("Shaky concepts"));
+  assert.ok(!buildRestoreMessage("/proj/.compagnon", SKILL_DIR).includes("Shaky concepts"));
 
   fs.writeFileSync(conceptsFilePath(globalDir), "[]", "utf8");
   assert.deepEqual(readShakyConcepts(), []);
-  assert.ok(!buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR).includes("Shaky concepts"));
+  assert.ok(!buildRestoreMessage("/proj/.compagnon", SKILL_DIR).includes("Shaky concepts"));
 });
 
 test("restore: the shaky list is injectable, so the builder stays deterministic", (t) => {
   const home = tempHome(t);
-  const globalDir = path.join(home, ".learn-build");
+  const globalDir = path.join(home, ".compagnon");
   fs.mkdirSync(globalDir, { recursive: true });
   fs.writeFileSync(conceptsFilePath(globalDir), JSON.stringify({ disk_one: { level: "shaky", firstTry: 0.2 } }));
 
-  const injected = buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR, ["given_one", "given_one", " "]);
+  const injected = buildRestoreMessage("/proj/.compagnon", SKILL_DIR, ["given_one", "given_one", " "]);
   assert.ok(injected.endsWith("Shaky concepts to re-anchor (max 5): given_one"));
   assert.ok(!injected.includes("disk_one"), "an injected list wins over the disk");
 
-  const flattened = buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR, ["weird\nname"]);
+  const flattened = buildRestoreMessage("/proj/.compagnon", SKILL_DIR, ["weird\nname"]);
   assert.ok(
     flattened.endsWith("Shaky concepts to re-anchor (max 5): weird name"),
     "a concept name can never open a new line in the injected message",
   );
 
-  const quiet = buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR, []);
+  const quiet = buildRestoreMessage("/proj/.compagnon", SKILL_DIR, []);
   assert.ok(!quiet.includes("Shaky concepts"), "an empty injected list omits the line");
   assert.ok(!quiet.endsWith("\n"), "no dangling blank line either");
   assert.ok(quiet.includes("Restarting or compacting is not approval."), "the pointers are untouched");
 });
 
 test("restore: no global directory at all is an empty shaky list, not an error", (t) => {
-  tempHome(t); // no ~/.learn-build created
+  tempHome(t); // no ~/.compagnon created
   assert.deepEqual(readShakyConcepts(), []);
-  const message = buildRestoreMessage("/proj/.vibe-wise", SKILL_DIR);
+  const message = buildRestoreMessage("/proj/.compagnon", SKILL_DIR);
   assert.ok(!message.includes("Shaky concepts"));
-  assert.ok(message.includes("/pkg/skills/learn-build/SKILL.md"));
+  assert.ok(message.includes("/pkg/skills/compagnon/SKILL.md"));
 });
 
 // ---------------------------------------------------------------------------

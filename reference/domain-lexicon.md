@@ -1,11 +1,11 @@
 # Domain lexicon — teaching the same ideas in the learner's domain
 
-Read this guide when `.vibe-wise/profile.md` names a `Domain` other than
+Read this guide when `.compagnon/profile.md` names a `Domain` other than
 `software development` — fiction and essays, music, board games, cooking,
 garden design, anything whose artifact is not a program. It changes how you
 speak, never what you promise.
 
-This file sits at the package root beside `skills/`; from the learn-build skill
+This file sits at the package root beside `skills/`; from the compagnon skill
 it is `../../reference/domain-lexicon.md` (resolve that against the skill's own
 directory, not the learner's project).
 
@@ -100,7 +100,7 @@ price" — again, no engineering noun.
 The three checkpoint **names** and their `✦ <Type> : <description>` callouts do
 not change (`Build checkpoint`, `Design checkpoint`, `Implementation
 checkpoint`, `Implementation report`, `System check`, `Concept`, `Why this
-matters`). The tool does not change either: `lb_question`, one question, 2–4
+matters`). The tool does not change either: `compagnon_question`, one question, 2–4
 options, `grants: "implement"` on the Implementation checkpoint. Only the
 wording is translated.
 
@@ -137,8 +137,8 @@ The gate protects the **artifact file** exactly as it protects code. Do not
 adapt it, negotiate it, or describe it in domain words as if its rules differed.
 
 - Write tools stay blocked until an Implementation checkpoint is approved for
-  this step; the budget, the deny reason, the `.vibe-wise/**` and
-  `~/.learn-build/**` exemptions, and the escape hatches (`/learnbuild ship
+  this step; the budget, the deny reason, the `.compagnon/**` and
+  `~/.compagnon/**` exemptions, and the escape hatches (`/compagnon ship
   [min] <reason>`, `gate off`) are the learner's, unchanged.
 - The manuscript, the rules document or the lyric file is a **normal file**: it
   needs approval like a source file, and it is not an exempt path.
@@ -176,16 +176,16 @@ on JavaScript syntax, npm or git in a fiction session — even as an "easy" warm
 - Check/diff questions on the real artifact after it exists, not on invented
   examples.
 - Atomic cards in domain words, one idea each, understandable by a peer with no
-  translation. Grading still goes through `lb_answer` or the dashboard — never
+  translation. Grading still goes through `compagnon_answer` or the dashboard — never
   your own judgement.
-- `lb_lesson complete` still expects a tagged card per named concept; the
+- `compagnon_lesson complete` still expects a tagged card per named concept; the
   concept names are the domain's.
 
 ## Recording the analogies: `domain-map.md`
 
 This guide is how you speak. The pairs you actually teach and the learner
-actually uses get written down once, in `.vibe-wise/domain-map.md` (template and
-rules in [state-templates.md](../skills/learn-build/state-templates.md)), so the next
+actually uses get written down once, in `.compagnon/domain-map.md` (template and
+rules in [state-templates.md](../skills/compagnon/state-templates.md)), so the next
 session does not re-derive them or
 invent a different metaphor. The restore lists `domain-map.md` with the other
 state files.

@@ -20,14 +20,14 @@
 
 **Invariants (tests obligatoires)** : grading **côté serveur** ; la réponse correcte **n'est jamais envoyée avant** la réponse de l'utilisateur ; « Questions the user hasn't answered yet stay open » ; la session n'attend jamais une réponse dashboard (couper le navigateur en milieu de leçon → le build continue, le recap rend le score partiel).
 
-## Deck SM-2 global (`~/.learn-build/deck.json`)
+## Deck SM-2 global (`~/.compagnon/deck.json`)
 
 - **Global** : cartes, quiz, tags et stats agnostiques du projet ; les leçons portent `project` = basename(cwd). Cross-projets par construction.
 - Carte : `{ id, front, back, tags[], ease: 2.5, interval, due, lapses, firstTry }`.
 - Grading : `again` (due 10 min) / `hard` / `good` / `easy` ; maturité ≥ 21 jours.
 - **Une question ratée devient une carte due dans 10 min** (lapse) ; un concept nommé dans un Design checkpoint devient ≥ 1 carte taguée (règle de couverture).
 - Réponses faites dans le dashboard : notées serveur, **rapportées au tour suivant** via `before_agent_start` — « N réponses : X correctes. Missed: "…" → clarifie en UNE phrase. » (`takeUnreported()` : jamais deux fois le même item).
-- Review en chat : skill `learn-build-review` (mode inline) — mêmes grades.
+- Review en chat : skill `compagnon-review` (mode inline) — mêmes grades.
 
 ## `concepts.json` (remplace le wiki learn-wiki)
 
@@ -48,11 +48,11 @@ Règles de dérivation (les données d'abord, le label ensuite) :
 
 Utilisation : le message de restauration liste les `shaky` (max 5) → l'IA vise le gap ; les `solid` ne sont jamais re-expliqués du bas. Pas de re-explain des concepts solid ; pas de survol des shaky.
 
-## Widget TUI (`ctx.ui.setWidget("learnbuild", …)`, placement `belowEditor`)
+## Widget TUI (`ctx.ui.setWidget("compagnon", …)`, placement `belowEditor`)
 
 Lignes RPC-safe (strings simples) :
 ```text
-learnbuild ▸ étape 4/… · level 1 · gate off
+compagnon ▸ étape 4/… · level 1 · gate off
 deck: 3 dues (prochaine: react-effects) · leçon: Sessions · progress: 12 cartes
 dashboard: http://127.0.0.1:4747
 ```

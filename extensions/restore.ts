@@ -1,5 +1,5 @@
 /**
- * Restoration message for pi-learn-build — a pi-free module.
+ * Restoration message for pi-compagnon — a pi-free module.
  *
  * Port of vibe-wise's SessionStart hook output (`hooks/session_start.py`,
  * MIT, Copyright (c) 2026 Noah Kim): pointers to the notes, never note
@@ -13,7 +13,7 @@
  * Constraints (doc/09): no pi/TypeBox import, never throws, deterministic for
  * a given (stateDir, skillDir, shaky) triple. The shaky list is an OPTIONAL
  * third argument so a caller (or a test) can inject it; when it is omitted
- * the list is read fail-open from `~/.learn-build/` — the historical "no
+ * the list is read fail-open from `~/.compagnon/` — the historical "no
  * filesystem read" rule is deliberately relaxed for this one bounded read
  * (doc/03 asks for it, doc/06 owns the data, and capture/glue are the only
  * callers of the restore). A read, parse or derivation problem simply omits
@@ -31,10 +31,10 @@
 import fs from "node:fs";
 
 import { conceptsFilePath, deriveConcepts, loadDeck } from "./deck.ts";
-import { learnBuildDir } from "./config.ts";
+import { compagnonDir } from "./config.ts";
 
 /** `customType` used for the invisible restore message (doc/03, doc/09). */
-export const RESTORE_CUSTOM_TYPE = "learnbuild-restore";
+export const RESTORE_CUSTOM_TYPE = "compagnon-restore";
 
 /** Max shaky concepts named in the restore line (doc/06 §concepts.json). */
 export const SHAKY_CONCEPTS_LIMIT = 5;
@@ -93,7 +93,7 @@ function shakyFromConceptsFile(file: string): string[] | null {
  * else `deriveConcepts(loadDeck(dir))` — the exact same derivation, from the
  * deck. Any error (unreadable, unparsable, unexpected shape) → `[]`.
  */
-export function readShakyConcepts(dir: string = learnBuildDir()): string[] {
+export function readShakyConcepts(dir: string = compagnonDir()): string[] {
   try {
     return shakyFromConceptsFile(conceptsFilePath(dir)) ?? [];
   } catch (error) {
@@ -133,10 +133,10 @@ export function shakyConceptsLine(shaky: readonly string[]): string {
 /**
  * Build the restoration text injected at `session_start` and after compaction.
  *
- * `stateDir` is the resolved `.vibe-wise/` (or legacy `.sensible-vibes/`)
- * directory, `skillDir` the package's `skills/learn-build` directory, and the
+ * `stateDir` is the resolved `.compagnon/` (or legacy `.sensible-vibes/`)
+ * directory, `skillDir` the package's `skills/compagnon` directory, and the
  * optional `shaky` the concept names to name (defaults to
- * `readShakyConcepts()`, i.e. `~/.learn-build/concepts.json`). The text only
+ * `readShakyConcepts()`, i.e. `~/.compagnon/concepts.json`). The text only
  * tells the model which files to read and how to treat them — it never quotes
  * the learner's notes, so a paused or pending state cannot leak content into
  * context, and a long history cannot grow the message.
@@ -151,7 +151,7 @@ export function buildRestoreMessage(
   const guide = skill === "" ? "SKILL.md" : `${skill}/SKILL.md`;
 
   const message =
-    "pi-learn-build is active for this project. Before responding or coding, " +
+    "pi-compagnon is active for this project. Before responding or coding, " +
     "read the Learn guide and the behavior instructions it references " +
     `(SKILL.md links behavior.md):\n${guide}\n\n` +
     `State directory: ${state}\n` +

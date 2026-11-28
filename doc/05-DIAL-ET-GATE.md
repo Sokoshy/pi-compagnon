@@ -11,10 +11,10 @@
 | **2** | Tout, avec quelques trous marqués `À COMPLÉTER (à toi)` | Les petits trous désignés | Complets | Se mouiller les pieds |
 | **3** | Squelettes, signatures, config ; **pas les corps** | Les corps de fonctions | Design + review du squelette | Pratiquer l'écriture |
 | **4** | Hints, exemples courts (≤ 8 lignes), review | Presque tout | Design + review pas à pas | Transition |
-| **5** | Rien (questions, review, hints) | Tout | Design + drills (`/learnbuild review`) | Philosophie « chiron » |
+| **5** | Rien (questions, review, hints) | Tout | Design + drills (`/compagnon review`) | Philosophie « chiron » |
 
 Règles :
-- Persisté dans `~/.learn-build/config.json` ; changement via `/learnbuild level N` ou en chat.
+- Persisté dans `~/.compagnon/config.json` ; changement via `/compagnon level N` ou en chat.
 - Au niveau ≥ 3, le gate (si on) bloque aussi **l'écriture par l'IA** des parties réservées à l'humain (shape-check simple : gros blocs ajouts dans un corps de fonction → deny avec raison + hint ladder L0–L4 à la demande).
 - Niveau 0 ⇔ `mode off` (cohérence garantie : `level 0` met mode off ; `mode off` met level 0 ; sans casser pause/resume du skill).
 
@@ -26,11 +26,11 @@ Règles :
 |---|---|
 | Ce qui est bloqué | Tous les tools d'écriture : `write`, `edit`, `replace`, `replace_match`, `insert`, `copy`, `move`, `undo_last_change`, `powershell`, et bash mutantes (`rm`, `mv`, `cp`, `>`, `tee`, `sed -i`, `ln`, `git commit|push|checkout`, tar/unzip/gzip -d, npm/apt install, ssh, interprètes `-e`/`-i`, `$'…'`, wrappers `timeout`/`busybox`/`env`/`sh -c`…), quand aucune approbation active. Hard links (nlink > 1) non exemptés ; `source`/`.` toléré (pi prépend `source ~/.profile`) |
 | Ce qui passe toujours | `read`, `grep`, `find`, `ls`, bash lecture seule, tests, git status/diff/log |
-| Exemptions de chemins | `.vibe-wise/**` (notes), `~/.learn-build/**` (deck/config/concepts), fichiers du package |
+| Exemptions de chemins | `.compagnon/**` (notes), `~/.compagnon/**` (deck/config/concepts), fichiers du package |
 | Budget | Une approbation « Implement this step » = **10 mutations** max ; épuisé → re-bloqué, checkpoint suivant requis (le builder consomme son propre budget, pas celui du principal) |
 | Approbation perdue | Restart / nouvelle session → plus d'approbation → checkpoint re-présenté (« restarting is not approval ») |
-| Échappatoires | `/learnbuild ship [min] <raison>` (raison obligatoire, jamais questionnée, re-armement auto) ; `/learnbuild gate off` ; deny qui cite toujours les échappatoires dans sa raison |
-| Sortie du deny | `{ block: true, reason: "…" }` avec raison pédagogique : « checkpoint d'implémentation requis — décris l'étape et propose-la, ou `/learnbuild ship <min> <raison>` si urgence » |
+| Échappatoires | `/compagnon ship [min] <raison>` (raison obligatoire, jamais questionnée, re-armement auto) ; `/compagnon gate off` ; deny qui cite toujours les échappatoires dans sa raison |
+| Sortie du deny | `{ block: true, reason: "…" }` avec raison pédagogique : « checkpoint d'implémentation requis — décris l'étape et propose-la, ou `/compagnon ship <min> <raison>` si urgence » |
 | Bash déguisée | Les patterns mutants sont détectés **avant** exécution (pas après) ; `echo x > f`, `tee`, backticks vers fichiers → deny. Faux positifs assumés (prix du verrou) : amortir par `ship` |
 
 ## Ce que le gate n'est pas

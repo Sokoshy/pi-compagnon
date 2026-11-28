@@ -14,7 +14,7 @@ import { createDashboard } from "../extensions/server.ts";
 const PAGE = "<!doctype html><title>lb</title>";
 
 function tmpDeckDir(): string {
-	return fs.mkdtempSync(path.join(os.tmpdir(), "lb-server-test-"));
+	return fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-server-test-"));
 }
 
 /** POST brut : le corps est écrit en DEUX fois, octets fournis tels quels. */

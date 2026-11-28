@@ -1,5 +1,5 @@
 ---
-name: learn-build-review
+name: compagnon-review
 description: Review due flashcards from the global SM-2 deck in chat, inline mode. Use when the learner asks to review cards without the dashboard.
 disable-model-invocation: true
 ---
@@ -10,13 +10,13 @@ A spaced-repetition review run entirely in the conversation: the path for
 `inline` mode and for days without a browser. The dashboard's **Review** tab
 (`http://127.0.0.1:<port>`) stays the main route; this skill is its
 conversation alternative, and it only runs because the learner asked for it
-(`/skill:learn-build-review`, or "review", "quiz me").
+(`/skill:compagnon-review`, or "review", "quiz me").
 
-An optional tag after the command (`/skill:learn-build-review react-effects`)
+An optional tag after the command (`/skill:compagnon-review react-effects`)
 narrows the review to cards carrying that tag.
 
-In `inline` mode (`/learnbuild mode inline`) new quizzes also happen in chat,
-through `lb_question`. This skill is about the **existing** cards: same deck,
+In `inline` mode (`/compagnon mode inline`) new quizzes also happen in chat,
+through `compagnon_question`. This skill is about the **existing** cards: same deck,
 same grades, same SM-2 engine as the dashboard.
 
 ## 1. When not to review
@@ -31,11 +31,11 @@ same grades, same SM-2 engine as the dashboard.
 
 ## 2. Read the deck — the source of truth
 
-The global deck is `~/.learn-build/deck.json`: one deck shared by every project.
+The global deck is `~/.compagnon/deck.json`: one deck shared by every project.
 Read it with `read`.
 
 - Never rely on the conversation or on your memory of card state: the
-  dashboard, another session or `lb_answer` may have graded cards since the
+  dashboard, another session or `compagnon_answer` may have graded cards since the
   last turn. The file wins.
 - A missing file means no cards yet: say so in one line and stop. Never create
   or edit `deck.json` (nor the generated `concepts.json`) by hand.
@@ -67,12 +67,12 @@ Retrieval is what builds memory. For each card:
    ```
 
    If the reply is ambiguous, take `again` and say so; they can override.
-5. **Record it with `lb_answer`** — the only grading path: `lb_answer` with
+5. **Record it with `compagnon_answer`** — the only grading path: `compagnon_answer` with
    `card_id` (the card's `id`) and `grade` (`again` | `hard` | `good` |
    `easy`). Never grade, estimate or infer the grade yourself, even when the
    answer is obviously right and even if they ask you to go faster: SM-2 runs
    on their self-assessment, and the extension — not the model — schedules the
-   next review. If `lb_answer` is not available in this session, stop and say
+   next review. If `compagnon_answer` is not available in this session, stop and say
    so; hand-editing the deck would corrupt the schedule.
 
 Then the next card, one at a time: never two fronts, never a batch, never a
@@ -83,23 +83,23 @@ Then the next card, one at a time: never two fronts, never a batch, never a
 - One line, the counts the dashboard would show:
   `Reviewed 6 · 2 again · 4 good · next due: react-effects in 4 days`.
 - The dashboard reminder: Review tab at `http://127.0.0.1:<port>`
-  (`/learnbuild status` prints the live URL; the default port is 4747).
+  (`/compagnon status` prints the live URL; the default port is 4747).
 - For a missed card, the one idea to remember, in one sentence.
 - Nothing else: no project plan, no new lesson, no cards created during a
-  review. New cards come from lessons (`lb_items`).
+  review. New cards come from lessons (`compagnon_items`).
 
 ## Rules that are never broken
 
 - **One card at a time**, and the back is never revealed before the answer.
-- **The learner grades**; `lb_answer` (or the dashboard) schedules. The model
+- **The learner grades**; `compagnon_answer` (or the dashboard) schedules. The model
   never judges correctness and never invents a grade.
 - **A review never interrupts a task**, and is never launched unasked.
-- **The deck is read-only for you**: `read` it, grade through `lb_answer`,
+- **The deck is read-only for you**: `read` it, grade through `compagnon_answer`,
   never write `deck.json` or `concepts.json`.
 
 ## Tools
 
-- `read` — `~/.learn-build/deck.json` (no `cat`, no shell to read files).
+- `read` — `~/.compagnon/deck.json` (no `cat`, no shell to read files).
 - `bash` — the clock only (`date +%s%3N`), nothing else.
-- `lb_answer` — grade the answer (`card_id` + `grade`).
-- `/learnbuild status` — live dashboard URL, mode and level (information only).
+- `compagnon_answer` — grade the answer (`card_id` + `grade`).
+- `/compagnon status` — live dashboard URL, mode and level (information only).

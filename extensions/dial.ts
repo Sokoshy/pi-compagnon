@@ -5,7 +5,7 @@
  * one mechanical consequence doc/05 attaches to it: at level ≥ 3 the parts
  * reserved to the learner are the function BODIES, so a write that drops a
  * big block of statements inside a body is refused even when the gate would
- * allow it: neither an approval, nor a `/learnbuild ship` window lifts the level
+ * allow it: neither an approval, nor a `/compagnon ship` window lifts the level
  * protection ("the approval does not override the level").
  *
  * Contract: doc/05-DIAL-ET-GATE.md (§Le dial, §Le gate mécanique),
@@ -107,7 +107,7 @@ export const LEVELS: Record<number, LevelSpec> = {
     name: "human-writes-all",
     aiWrites: "Rien (questions, review, hints).",
     humanWrites: "Tout.",
-    checkpoints: "Design + drills (`/learnbuild review`)",
+    checkpoints: "Design + drills (`/compagnon review`)",
   },
 };
 
@@ -144,7 +144,7 @@ export function levelZeroIsModeOff(level: number, mode: string): boolean {
 /**
  * RÉPARE la paire {level, mode} après qu'un des deux réglages a changé
  * (audit externe n°3, finding 3 : la règle vivait en double dans les
- * handlers /learnbuild level et /learnbuild mode — source de dérive).
+ * handlers /compagnon level et /compagnon mode — source de dérive).
  * L'invariant est celui de `levelZeroIsModeOff` : niveau 0 ⇔ mode off.
  * `winner` = le réglage que l'utilisateur vient de poser ; l'autre suit :
  * - "level" : level 0 → mode "off" ; level > 0 sur mode off → "sidecar" ;

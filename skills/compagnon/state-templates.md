@@ -1,7 +1,7 @@
 # Local state templates
 
 Create only these three files — plus `domain-map.md`, and only for a
-non-software `Domain` — in the chosen project's `.vibe-wise/`, or its existing
+non-software `Domain` — in the chosen project's `.compagnon/`, or its existing
 legacy `.sensible-vibes/` when resuming. Use the directory selected by SKILL.md.
 Replace bracketed values with actual evidence or "Not specified." Keep the two
 status lines unformatted and near the top; the restore step reads them.

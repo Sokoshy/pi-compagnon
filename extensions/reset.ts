@@ -7,7 +7,7 @@
  * everything up, then replace the notes atomically.
  *
  * Contract: doc/03-ETAT-APPRENANT.md §Reset (the 6 steps), doc/04-COMMANDES.md
- * (`/learnbuild reset`). Constraints (doc/09-ARCHITECTURE.md): pure — `node:*`
+ * (`/compagnon reset`). Constraints (doc/09-ARCHITECTURE.md): pure — `node:*`
  * built-ins plus the relative `./state.ts`; no pi import, no side effect at
  * import time.
  *
@@ -20,7 +20,7 @@
  *   the first write, and a failed backup leaves the active notes untouched;
  * - each note is replaced by a rename of a fully written `.new-<name>` file
  *   (atomic per file); a partial failure reports the backup path;
- * - the global deck (`~/.learn-build/**`), other projects and any file that is
+ * - the global deck (`~/.compagnon/**`), other projects and any file that is
  *   not one of the three notes are never touched, and symlinks are never
  *   followed.
  *
@@ -63,7 +63,7 @@ export interface ResetResult {
 
 /**
  * Fresh note contents (port of `FRESH` in reset.py, adapted to
- * skills/learn-build/state-templates.md): learning stays active, onboarding
+ * skills/compagnon/state-templates.md): learning stays active, onboarding
  * restarts from scratch (`Onboarding: incomplete` + `Onboarding reset: pending`
  * + the remaining-questions line the restore step reads), and no event of the
  * previous life survives. A new object on every call: callers may mutate it.

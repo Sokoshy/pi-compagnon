@@ -97,7 +97,7 @@ function fakeCtx(mode: string, ui: unknown, hasUI = mode !== "print" && mode !==
 
 test("complete snapshot → exactly 3 lines, doc/06 model", () => {
   assert.deepEqual(statusWidgetLines(snapshot()), [
-    "learnbuild ▸ Sessions · level 2 (ai-writes-with-gaps) · gate on · budget 3",
+    "compagnon ▸ Sessions · level 2 (ai-writes-with-gaps) · gate on · budget 3",
     "deck: 3 due (next: react-effects) · lesson: Sessions · progress: 12 cards",
     "dashboard: http://127.0.0.1:4747",
   ]);
@@ -107,7 +107,7 @@ test("dashboardUrl null (server not started) → 2 lines", () => {
   const lines = statusWidgetLines(snapshot({ dashboardUrl: null }));
   assert.equal(lines.length, 2);
   assert.deepEqual(lines, [
-    "learnbuild ▸ Sessions · level 2 (ai-writes-with-gaps) · gate on · budget 3",
+    "compagnon ▸ Sessions · level 2 (ai-writes-with-gaps) · gate on · budget 3",
     "deck: 3 due (next: react-effects) · lesson: Sessions · progress: 12 cards",
   ]);
   assert.ok(!lines.some((line) => line.startsWith("dashboard:")));
@@ -121,7 +121,7 @@ test("an empty or blank dashboardUrl is not a dashboard line either", () => {
 test("absent optional fields drop their segment (no 'undefined', no 'null')", () => {
   const lines = statusWidgetLines(snapshot({ stepInfo: undefined, nextDueTag: undefined, lessonTitle: undefined }));
   assert.deepEqual(lines, [
-    "learnbuild ▸ level 2 (ai-writes-with-gaps) · gate on · budget 3",
+    "compagnon ▸ level 2 (ai-writes-with-gaps) · gate on · budget 3",
     "deck: 3 due · progress: 12 cards",
     "dashboard: http://127.0.0.1:4747",
   ]);
@@ -135,7 +135,7 @@ test("absent optional fields drop their segment (no 'undefined', no 'null')", ()
 test("a zero is data, not an absent field: '0 due' stays on the line", () => {
   const lines = statusWidgetLines(snapshot({ dueCount: 0, nextDueTag: undefined, totalCards: 0 }));
   assert.deepEqual(lines, [
-    "learnbuild ▸ Sessions · level 2 (ai-writes-with-gaps) · gate on · budget 3",
+    "compagnon ▸ Sessions · level 2 (ai-writes-with-gaps) · gate on · budget 3",
     "deck: 0 due · lesson: Sessions · progress: 0 cards",
     "dashboard: http://127.0.0.1:4747",
   ]);
@@ -165,7 +165,7 @@ test("stepInfo, lesson titles and tags are flattened onto one line", () => {
   const lines = statusWidgetLines(
     snapshot({ stepInfo: "  Ses\nsions  ", lessonTitle: "\u001b[1mSessions\u001b[0m", nextDueTag: "  " }),
   );
-  assert.equal(lines[0], "learnbuild ▸ Ses sions · level 2 (ai-writes-with-gaps) · gate on · budget 3");
+  assert.equal(lines[0], "compagnon ▸ Ses sions · level 2 (ai-writes-with-gaps) · gate on · budget 3");
   let lesson: string | undefined;
   for (const line of lines) if (line.includes("lesson:")) lesson = line;
   assert.ok(lesson?.includes("lesson: [1mSessions [0m"), "ESC is flattened to a space, the rest is kept");
@@ -183,7 +183,7 @@ test("line 1 carries the dial and the gate, line 2 the deck, the lesson and the 
 
 test("gate off never claims a budget; a versioned snapshot never invents one", () => {
   assert.deepEqual(statusWidgetLines(snapshot({ gateOn: false, budget: 12, dashboardUrl: null })), [
-    "learnbuild ▸ Sessions · level 2 (ai-writes-with-gaps) · gate off",
+    "compagnon ▸ Sessions · level 2 (ai-writes-with-gaps) · gate off",
     "deck: 3 due (next: react-effects) · lesson: Sessions · progress: 12 cards",
   ]);
   // A freshly approved step has budget 0: still shown, it means "nothing left".
@@ -193,12 +193,12 @@ test("gate off never claims a budget; a versioned snapshot never invents one", (
 test("an open ship window is named and hides the budget (gate bypassed)", () => {
   // index.ts reports `gateOn: armed && !shipped`, `shipped: isShipped()`.
   const lines = statusWidgetLines(snapshot({ gateOn: false, shipped: true, budget: 4, dashboardUrl: null }));
-  assert.equal(lines[0], "learnbuild ▸ Sessions · level 2 (ai-writes-with-gaps) · gate off (shipped)");
+  assert.equal(lines[0], "compagnon ▸ Sessions · level 2 (ai-writes-with-gaps) · gate off (shipped)");
 });
 
 test("a snapshot from a broken caller is total: no throw, no lie", () => {
-  assert.deepEqual(statusWidgetLines({} as WidgetSnapshot), ["learnbuild"]);
-  assert.deepEqual(statusWidgetLines(undefined as unknown as WidgetSnapshot), ["learnbuild"]);
+  assert.deepEqual(statusWidgetLines({} as WidgetSnapshot), ["compagnon"]);
+  assert.deepEqual(statusWidgetLines(undefined as unknown as WidgetSnapshot), ["compagnon"]);
 
   const lines = statusWidgetLines({
     level: Number.NaN,
@@ -208,7 +208,7 @@ test("a snapshot from a broken caller is total: no throw, no lie", () => {
     totalCards: "many",
     dashboardUrl: 42,
   } as unknown as WidgetSnapshot);
-  assert.deepEqual(lines, ["learnbuild"], "nothing numeric to say → nothing claimed");
+  assert.deepEqual(lines, ["compagnon"], "nothing numeric to say → nothing claimed");
 });
 
 test("a half snapshot renders only what it knows", () => {
@@ -221,7 +221,7 @@ test("a half snapshot renders only what it knows", () => {
     dashboardUrl: null,
   } as WidgetSnapshot);
   // No `budget` field here: the segment is dropped instead of invented.
-  assert.deepEqual(lines, ["learnbuild ▸ level 4 · gate on", "deck: 2 due · progress: 12 cards"]);
+  assert.deepEqual(lines, ["compagnon ▸ level 4 · gate on", "deck: 2 due · progress: 12 cards"]);
 });
 
 // ---------------------------------------------------------------------------

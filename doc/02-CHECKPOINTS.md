@@ -26,7 +26,7 @@ Ce ne sont pas trois arrêts obligatoires : plusieurs Build peuvent mener à une
 8. Écrire le résumé du checkpoint **dans le chat avant** le picker ; le picker ne montre que la question et les options.
 9. Permissions du projet inchangées (« Project and tool permissions still apply ») ; un skip explicite (« code direct ») est respecté pour la tâche en cours.
 
-## Tool `lb_question` (enregistré par l'extension, exposure `model-only`)
+## Tool `compagnon_question` (enregistré par l'extension, exposure `model-only`)
 
 ```ts
 parameters: {

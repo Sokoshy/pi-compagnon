@@ -1,6 +1,6 @@
 /**
  * Port of vibe-wise `tests/test_session_start.py` (MIT, Copyright (c) 2026
- * Noah Kim) to the pure modules of pi-learn-build.
+ * Noah Kim) to the pure modules of pi-compagnon.
  *
  * The Python suite runs the real SessionStart hook as a subprocess. Here the
  * hook glue does not exist yet (it lands with `extensions/index.ts`), so these
@@ -31,14 +31,14 @@ import {
   DEFAULT_PORT,
   configFilePath,
   defaultConfig,
-  learnBuildDir,
+  compagnonDir,
   loadConfig,
   normalizeConfig,
   saveConfig,
 } from "../extensions/config.ts";
 
 const PKG_DIR = path.resolve(import.meta.dirname, "..");
-const SKILL_DIR = path.join(PKG_DIR, "skills", "learn-build");
+const SKILL_DIR = path.join(PKG_DIR, "skills", "compagnon");
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -46,7 +46,7 @@ const SKILL_DIR = path.join(PKG_DIR, "skills", "learn-build");
 
 /** Fresh temp directory, resolved (no `/var` vs `/private/var` surprises), removed after the test. */
 function tempRoot(t: TestContext): string {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-learn-build-test-")));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-compagnon-test-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -67,7 +67,7 @@ function projectFixture(t: TestContext): { root: string; project: string } {
 
 /** Write the three state files; `mode` is `active` or `paused`. */
 function writeState(project: string, mode = "active"): string {
-  const dir = path.join(project, ".vibe-wise");
+  const dir = path.join(project, ".compagnon");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
     path.join(dir, "profile.md"),
@@ -91,7 +91,7 @@ function writeState(project: string, mode = "active"): string {
   return dir;
 }
 
-/** Move `.vibe-wise/` aside to the legacy name, in place (no migration). */
+/** Move `.compagnon/` aside to the legacy name, in place (no migration). */
 function toLegacy(stateDir: string): string {
   const legacy = path.join(path.dirname(stateDir), ".sensible-vibes");
   fs.renameSync(stateDir, legacy);
@@ -192,7 +192,7 @@ test("no-git project ignores parent folder notes", (t) => {
   const empty = path.join(parent, "other");
   const nested = path.join(empty, "plain");
   fs.mkdirSync(nested, { recursive: true });
-  fs.mkdirSync(path.join(empty, ".vibe-wise"));
+  fs.mkdirSync(path.join(empty, ".compagnon"));
   assert.equal(discoverStateDir(nested), null);
 });
 
@@ -208,7 +208,7 @@ test("no-git project prefers its own notes over parent notes", (t) => {
   assert.equal(profileIsActive(path.join(own, "profile.md")), true);
 });
 
-test(".vibe-wise wins over legacy at the same level", (t) => {
+test(".compagnon wins over legacy at the same level", (t) => {
   const { project } = projectFixture(t);
   toLegacy(writeState(project));
   const fresh = writeState(project, "paused");
@@ -268,10 +268,10 @@ test("legacy notes restore without migration", (t) => {
   assert.deepEqual(info, { dir: legacy, legacy: true });
   assert.ok(info);
   const message = restoreFor(info.dir);
-  assert.ok(message.includes("pi-learn-build is active"));
+  assert.ok(message.includes("pi-compagnon is active"));
   assert.ok(message.includes(legacy));
   assert.ok(message.includes("Read profile.md and project-map.md"));
-  // Used in place: no `.vibe-wise/`, no rewrite of the existing notes.
+  // Used in place: no `.compagnon/`, no rewrite of the existing notes.
   assert.equal(fs.existsSync(state), false);
   assert.deepEqual(snapshot(legacy), before);
 });
@@ -294,14 +294,14 @@ test("symlinked state directory is not read", (t) => {
   const state = writeState(project);
   const alternate = path.join(root, "alternate");
   fs.mkdirSync(alternate);
-  fs.symlinkSync(state, path.join(alternate, ".vibe-wise"), "dir");
+  fs.symlinkSync(state, path.join(alternate, ".compagnon"), "dir");
   assert.equal(discoverStateDir(alternate), null);
 });
 
-test("symlinked .vibe-wise does not fall back to legacy", (t) => {
+test("symlinked .compagnon does not fall back to legacy", (t) => {
   const { root, project } = projectFixture(t);
   toLegacy(writeState(project));
-  fs.symlinkSync(path.join(root, "missing"), path.join(project, ".vibe-wise"), "dir");
+  fs.symlinkSync(path.join(root, "missing"), path.join(project, ".compagnon"), "dir");
   assert.equal(discoverStateDir(project), null);
 });
 
@@ -316,12 +316,12 @@ test("symlinked profile is not read", (t) => {
   assert.equal(profileIsActive(profile), false);
 });
 
-test("a .vibe-wise file blocks the legacy fallback", (t) => {
+test("a .compagnon file blocks the legacy fallback", (t) => {
   const { project } = projectFixture(t);
   toLegacy(writeState(project));
   // Present but not a directory: the first candidate is invalid, so discovery
   // stops instead of loading the legacy sibling or a parent's notes.
-  fs.writeFileSync(path.join(project, ".vibe-wise"), "not a directory\n");
+  fs.writeFileSync(path.join(project, ".compagnon"), "not a directory\n");
   assert.equal(discoverStateDir(project), null);
 });
 
@@ -391,8 +391,8 @@ test("malformed inputs exit cleanly", (t) => {
   assert.equal(hasPendingDecision(project), false);
   assert.doesNotThrow(() => buildRestoreMessage("", ""));
   assert.equal(typeof buildRestoreMessage("", ""), "string");
-  assert.equal(defaultStateDir(project), path.join(project, ".vibe-wise"));
-  assert.equal(RESTORE_CUSTOM_TYPE, "learnbuild-restore");
+  assert.equal(defaultStateDir(project), path.join(project, ".compagnon"));
+  assert.equal(RESTORE_CUSTOM_TYPE, "compagnon-restore");
 });
 
 // ---------------------------------------------------------------------------
@@ -510,13 +510,13 @@ test("restore never changes state", (t) => {
 });
 
 // ---------------------------------------------------------------------------
-// Global config (~/.learn-build/config.json, decisions.md D13)
+// Global config (~/.compagnon/config.json, decisions.md D13)
 // ---------------------------------------------------------------------------
 
 test("config: defaults when the file is absent", (t) => {
   const home = tempHome(t);
-  assert.equal(learnBuildDir(), path.join(home, ".learn-build"));
-  assert.equal(configFilePath(), path.join(home, ".learn-build", "config.json"));
+  assert.equal(compagnonDir(), path.join(home, ".compagnon"));
+  assert.equal(configFilePath(), path.join(home, ".compagnon", "config.json"));
   assert.deepEqual(defaultConfig(), {
     level: 1,
     gate: "off",
@@ -529,7 +529,7 @@ test("config: defaults when the file is absent", (t) => {
 
 test("config: corrupt or partial files keep per-field defaults", (t) => {
   const home = tempHome(t);
-  const dir = path.join(home, ".learn-build");
+  const dir = path.join(home, ".compagnon");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "config.json");
 
@@ -569,14 +569,14 @@ test("config: save is atomic, creates the directory and round-trips", (t) => {
   assert.equal(saveConfig(wanted), true);
   assert.deepEqual(loadConfig(), wanted);
   // No temp file left behind, and the file is valid JSON on its own.
-  assert.deepEqual(fs.readdirSync(path.join(home, ".learn-build")), ["config.json"]);
+  assert.deepEqual(fs.readdirSync(path.join(home, ".compagnon")), ["config.json"]);
   assert.deepEqual(JSON.parse(fs.readFileSync(configFilePath(), "utf8")), wanted);
 });
 
 test("config: save returns false instead of throwing", (t) => {
   const home = tempHome(t);
   // A file where the directory should be makes every write fail.
-  fs.writeFileSync(path.join(home, ".learn-build"), "not a directory\n");
+  fs.writeFileSync(path.join(home, ".compagnon"), "not a directory\n");
   assert.equal(saveConfig(defaultConfig()), false);
   assert.deepEqual(loadConfig(), defaultConfig());
 });

@@ -1,12 +1,12 @@
 # 11 — Sources & crédits
 
-> Spécification v0.1. pi-learn-build est un mix de trois projets MIT, adaptés pour pi. Notices d'origine conservées dans `THIRD-PARTY-NOTICES.md`.
+> Spécification v0.1. pi-compagnon est un mix de trois projets MIT, adaptés pour pi. Notices d'origine conservées dans `THIRD-PARTY-NOTICES.md`.
 
 ## Ce qu'on prend à qui
 
 | Brique | Source (repo, license, état) | Fichiers d'origine | Adaptation pi |
 |---|---|---|---|
-| Checkpoints Build/Design/Implementation, règles pédagogiques, onboarding, état `.vibe-wise/`, reset sécurisé, pending-decisions | **vibe-wise** — github.com/nykooi1/vibe-wise — MIT, 4460 ⭐, actif | `skills/learn/{SKILL,behavior,onboarding,state-templates}.md`, `hooks/session_start.py`, `skills/reset/reset.py` | Outils pi (`read`/`fffind`) ; AskUserQuestion → `lb_question` ; hook Python → events pi ; reset → TS |
+| Checkpoints Build/Design/Implementation, règles pédagogiques, onboarding, état `.compagnon/`, reset sécurisé, pending-decisions | **vibe-wise** — github.com/nykooi1/vibe-wise — MIT, 4460 ⭐, actif | `skills/learn/{SKILL,behavior,onboarding,state-templates}.md`, `hooks/session_start.py`, `skills/reset/reset.py` | Outils pi (`read`/`fffind`) ; AskUserQuestion → `compagnon_question` ; hook Python → events pi ; reset → TS |
 | Dial 0–5, gate mécanique, `ship`, budget, bash-patterns | **socratiskill** — github.com/VicBa2000/socratiskill — MIT, actif | `scripts/gate-tool.ts`, `data/levels.json` | Polarité inversée (approbation : l'IA écrit par défaut) ; `pi.on("tool_call") → { block: true }` |
 | Dashboard web, deck SM-2 global, quiz non bloquants, predict-first, parallèle, capture proactive, invariants anti-fuite | **learn-with-claude** — github.com/babakhalid/learn-with-claude — MIT, 13 tests, 0 dépendance | `mcp/store.js` (~429 l.), `dashboard.html/js` | store → `deck.ts` ; hooks CC → events pi ; dashboard servi in-process (pattern pi-teach) |
 | Niveaux de concepts cross-projets | **dérivé** (remplace learn-wiki) | — | `concepts.json` généré du deck (exposed/shaky/solid), zéro wiki manuel |
@@ -33,6 +33,6 @@
 | **Rex** (superlogical) | Pas un orchestrateur (multiplexeur de terminaux) ; app Linux pas sortie — **oublié** |
 
 ## Contexte (pour mémoire)
-pi-learn-build remplace **pi-horka-mentor** (github.com/Sokoshy/pi-horka-mentor) : Context7 dur, quiz qui interrompent le LLM, pas de dashboard, mode « l'humain code », pas de mémoire de ce qui a été vu, pas proactif.
+pi-compagnon remplace **pi-horka-mentor** (github.com/Sokoshy/pi-horka-mentor) : Context7 dur, quiz qui interrompent le LLM, pas de dashboard, mode « l'humain code », pas de mémoire de ce qui a été vu, pas proactif.
 
 Rapports de recherche complets : `~/research/` (README → RESUME-A-Z → spec-v3 → three-way-v2 / merge-design-v2 / orchestrators / portability).

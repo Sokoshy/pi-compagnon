@@ -94,7 +94,7 @@ function withInvocation(argv1: string | undefined, execPath: string, fn: () => v
 }
 
 test("getPiInvocation: script réel → execPath + [script, ...args]", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lb-inv-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-inv-"));
   after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const script = path.join(tmp, "pi.js");
   fs.writeFileSync(script, "// x\n");
@@ -139,8 +139,8 @@ test("hcTaskPrompt: step.text en tête + consignes de fin doc/07", () => {
 });
 
 test("buildHcRunArgs: structure, labels herdr optionnels, `--` avant pi, step littéral", () => {
-  const args = buildHcRunArgs("lb-builder-3", HOSTILE, { space: "sp1", tab: "tb1" });
-  assert.deepEqual(args.slice(0, 5), ["run", "--bg", "--name", "lb-builder-3", "--cwd"]);
+  const args = buildHcRunArgs("compagnon-builder-3", HOSTILE, { space: "sp1", tab: "tb1" });
+  assert.deepEqual(args.slice(0, 5), ["run", "--bg", "--name", "compagnon-builder-3", "--cwd"]);
   assert.equal(args[5], "/tmp/proj");
   assert.deepEqual(args.slice(6, 10), ["--label", "herdr.space=sp1", "--label", "herdr.tab=tb1"]);
   const dd = args.indexOf("--");
@@ -153,12 +153,12 @@ test("buildHcRunArgs: structure, labels herdr optionnels, `--` avant pi, step li
   assert.ok(args[dd + 4].includes("; rm -rf /"));
   assert.ok(!args.some((a) => a === "sh" || a === "-c" || a === "bash"));
   // Sans labels → pas de --label.
-  const noLabels = buildHcRunArgs("lb-builder-4", STEP);
+  const noLabels = buildHcRunArgs("compagnon-builder-4", STEP);
   assert.ok(!noLabels.includes("--label"));
 });
 
 test("buildSubagentArgs: ordre des flags doc/07, --model optionnel, Task: littéral en dernier", () => {
-  const withModel = buildSubagentArgs("/tmp/x/lb-builder.md", HOSTILE, "openai/gpt-x");
+  const withModel = buildSubagentArgs("/tmp/x/compagnon-builder.md", HOSTILE, "openai/gpt-x");
   assert.deepEqual(withModel.slice(0, 9), [
     "--mode",
     "json",
@@ -166,16 +166,16 @@ test("buildSubagentArgs: ordre des flags doc/07, --model optionnel, Task: litté
     "--no-session",
     "-ne",
     "--append-system-prompt",
-    "/tmp/x/lb-builder.md",
+    "/tmp/x/compagnon-builder.md",
     "--tools",
     "read,write,edit,bash,grep,find,codemode",
   ]);
   assert.deepEqual(withModel.slice(9, 11), ["--model", "openai/gpt-x"]);
-  const withProv = buildSubagentArgs("/tmp/x/lb-builder.md", STEP, "m1", "prov1");
+  const withProv = buildSubagentArgs("/tmp/x/compagnon-builder.md", STEP, "m1", "prov1");
   assert.ok(withProv.includes("--provider") && withProv.includes("prov1")); // session provider inherited
   assert.equal(withModel[withModel.length - 1], `Task: ${HOSTILE.text}`);
   assert.ok(withModel[withModel.length - 1].includes("; rm -rf /")); // vecteur 6 : littéral
-  const noModel = buildSubagentArgs("/tmp/x/lb-builder.md", STEP);
+  const noModel = buildSubagentArgs("/tmp/x/compagnon-builder.md", STEP);
   assert.ok(!noModel.includes("--model"));
   assert.equal(noModel[noModel.length - 1], `Task: ${STEP.text}`);
 });

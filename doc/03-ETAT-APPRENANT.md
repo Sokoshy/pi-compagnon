@@ -6,21 +6,21 @@
 
 | Emplacement | Contenu | Portée |
 |---|---|---|
-| `<projet>/.vibe-wise/` | `profile.md`, `progress.md`, `project-map.md`, `backups/` | Par projet |
-| `~/.learn-build/` | `deck.json`, `concepts.json`, `config.json` | **Global (cross-projets)** |
+| `<projet>/.compagnon/` | `profile.md`, `progress.md`, `project-map.md`, `backups/` | Par projet |
+| `~/.compagnon/` | `deck.json`, `concepts.json`, `config.json` | **Global (cross-projets)** |
 
-## `.vibe-wise/profile.md`
+## `.compagnon/profile.md`
 Snapshot compact des préférences et du niveau : `Learning mode: active|paused`, `Onboarding: complete|incomplete (+ Remaining list)`, niveau de programmation, stack, objectif, préférences (cadence, style de raisonnement, qui code), `Domain` (phase 5). Mise à jour en place (pas d'empilement d'historique).
 
-## `.vibe-wise/progress.md`
+## `.compagnon/progress.md`
 Journal des événements d'apprentissage : concepts expliqués, décisions (proposé/confirmé/implémenté + date), **section Pending** (décisions en attente — écrite dès qu'on pose le checkpoint), questions ratées/réparées, leçons terminées. Format daté `YYYY-MM-DD · status · decision`.
 
-## `.vibe-wise/project-map.md`
+## `.compagnon/project-map.md`
 Carte du système d'après le code réel : composants, flux principal, frontières données/trust, inconnues (`?`). Mis à jour aux jalons (System check).
 
 ## Discovery (port exact de vibe-wise)
 
-1. Depuis le cwd, remonter **jusqu'à la borne `.git`** (dossier **ou fichier** worktree) ; préférer `.vibe-wise/` sur `.sensible-vibes/` au même niveau ; s'arrêter au premier candidat trouvé (même invalide).
+1. Depuis le cwd, remonter **jusqu'à la borne `.git`** (dossier **ou fichier** worktree) ; préférer `.compagnon/` sur `.sensible-vibes/` au même niveau ; s'arrêter au premier candidat trouvé (même invalide).
 2. Sans Git : ne regarder **que** le dossier courant.
 3. Jamais d'état d'un repo parent, d'un autre worktree, ou du dossier du package.
 4. Refuser les symlinks (état et fichiers) ; expliquer le problème.
@@ -29,24 +29,24 @@ Carte du système d'après le code réel : composants, flux principal, frontièr
 ## Restore (équivalent du hook SessionStart)
 
 - `pi.on("session_start")` (reasons : startup, reload, new, resume, fork) + `session_compact`.
-- Si `profile.md` actif → `pi.sendMessage({ customType: "learnbuild-restore", display: false })` **sans** déclencher de tour : pointeurs vers les fichiers à lire (jamais d'extraits de notes), « cherche les pending dans tout progress.md », + les concepts `shaky` (max 5) pour pitcher les explications.
+- Si `profile.md` actif → `pi.sendMessage({ customType: "compagnon-restore", display: false })` **sans** déclencher de tour : pointeurs vers les fichiers à lire (jamais d'extraits de notes), « cherche les pending dans tout progress.md », + les concepts `shaky` (max 5) pour pitcher les explications.
 - `profile_is_active` : fichier non vide, pas de ligne `Learning mode: paused` ; symlink/non-fichier/illisible/vide → inactif. **Le learning ne doit jamais empêcher une session de coder** : try/catch global, erreurs muettes.
 
 ## Pause / resume
-`/learnbuild pause` → `Learning mode: paused` (plus de checkpoints, l'IA code normalement). `/learnbuild resume` → `active`. Restauration auto au restart si actif.
+`/compagnon pause` → `Learning mode: paused` (plus de checkpoints, l'IA code normalement). `/compagnon resume` → `active`. Restauration auto au restart si actif.
 
 ## Reset (port du contrat reset.py, sans Python)
 
 1. **Preview** en lecture seule : projet, dossier d'état, fichiers, jeton d'empreinte (SHA-256 des contenus).
 2. **Confirmation obligatoire** via picker (`Cancel` / `Reset learning`) → `Onboarding reset: pending` dans le profil (onboarding repart, réponses post-reset seulement).
-3. **Backup complet** dans `.vibe-wise/backups/reset-<ISO>/` **avant** toute écriture.
+3. **Backup complet** dans `.compagnon/backups/reset-<ISO>/` **avant** toute écriture.
 4. Re-snapshot : si les notes ont changé depuis la preview → refus, rien perdu.
 5. Remplacement atomique par les templates frais. Échec partiel → message avec le chemin du backup.
 6. Ne jamais toucher au deck global ni à `concepts.json` (le reset est par projet).
 
 ## Onboarding (port de onboarding.md)
 
-Une question à la fois (`lb_question`), réutiliser les réponses déjà données, jamais de questionnaire déversé.
+Une question à la fois (`compagnon_question`), réutiliser les réponses déjà données, jamais de questionnaire déversé.
 
 1. **« Qu'est-ce qu'on fait ? »** → `New project` / `Existing repo` / `Known project`.
    - *New* : quoi construire ; architecture marquée « proposée ».
@@ -59,4 +59,4 @@ Une question à la fois (`lb_question`), réutiliser les réponses déjà donné
 6. Skip possible → réponses inconnues = « Not specified », setup immédiat.
 7. Résumé en une phrase, puis la tâche de build commence avec la boucle de `01-PARCOURS-SESSION.md`.
 
-Notes dans `.vibe-wise/` : recommander de l'ignorer dans Git ; ne jamais éditer `.gitignore` sans demande (annoncer l'edit si demandé).
+Notes dans `.compagnon/` : recommander de l'ignorer dans Git ; ne jamais éditer `.gitignore` sans demande (annoncer l'edit si demandé).

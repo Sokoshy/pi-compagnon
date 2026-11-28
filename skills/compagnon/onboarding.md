@@ -5,7 +5,7 @@ If the profile says `Onboarding reset: pending`, reuse only answers given after
 that reset. Keep that marker while onboarding is incomplete; remove it on completion.
 Don't restore previous preferences or understanding from conversation or backups.
 
-Ask each onboarding choice with the `lb_question` tool when it is available
+Ask each onboarding choice with the `compagnon_question` tool when it is available
 in your tool set: one question per call, 2–4 short numbered options with brief
 descriptions, an optional header of at most 12 characters, then wait for the
 reply. Without the tool, ask in plain text with the same numbered options.
@@ -18,7 +18,7 @@ chat.
 Briefly explain: learning comes first. Ask for their approach, then give feedback,
 explain unfamiliar concepts, and ask follow-ups where needed. Their reasoning shapes
 the design; AI writes the agreed implementation. Suggestions aren't an automatic next
-step. Notes live in `.vibe-wise/`. Recommend ignoring that directory in Git. Don't
+step. Notes live in `.compagnon/`. Recommend ignoring that directory in Git. Don't
 change `.gitignore` unless requested; announce the edit first if they ask for it.
 
 ## Project
@@ -71,10 +71,10 @@ answer as the `Domain` line of `profile.md`; they can change it later in chat.
 When the answer is not software development, read the package's
 `../../reference/domain-lexicon.md` before the first checkpoint and create
 `domain-map.md` as described in state-templates.md. The checkpoint names, the
-`lb_question` contract, the gate and the validation loop stay as they are.
+`compagnon_question` contract, the gate and the validation loop stay as they are.
 
 If they want to skip setup, use defaults, mark unknown answers `Not specified`, and
-proceed. Create `.vibe-wise/` if it doesn't exist yet (at the Git root, or the current
+proceed. Create `.compagnon/` if it doesn't exist yet (at the Git root, or the current
 directory without Git), save the known answers there with state-templates.md, and keep
 `Onboarding: incomplete` plus a short Remaining onboarding list between turns. Mark
 complete when ready.

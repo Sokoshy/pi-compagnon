@@ -1,13 +1,13 @@
 /**
- * Builder adapter for pi-learn-build — a pure module (doc/07-BUILDER.md).
+ * Builder adapter for pi-compagnon — a pure module (doc/07-BUILDER.md).
  *
  * An approved step (doc/05 §gate: approval is scoped to the step) is
  * implemented by an external executor while the main agent (teacher) prepares
  * the pedagogy in parallel. Three levels, selected by `config.builder`
- * (extensions/config.ts `LbBuilder`: "auto" | "hc" | "subagent"; "inline" is a
+ * (extensions/config.ts `CompagnonBuilder`: "auto" | "hc" | "subagent"; "inline" is a
  * runtime-only mode):
  *
- *   1. hc terminal — `hc run --bg --name lb-builder-<N> [--label herdr.*]
+ *   1. hc terminal — `hc run --bg --name compagnon-builder-<N> [--label herdr.*]
  *      --cwd <repo> -- pi "<step>"`, then `hc wait` + `hc get --json` +
  *      `hc read --json --lines N` (CLI only: never screen parsing, never
  *      `hc send` from the extension), then `hc kill` + `hc rm`.
@@ -15,7 +15,7 @@
  *   2. bundled pi subagent — `getPiInvocation()` ported verbatim from pi
  *      `examples/extensions/subagent/index.ts` (Bun compiled-binary case
  *      included), spawned as
- *      `pi --mode json -p --no-session --append-system-prompt <tmp>/lb-builder.md
+ *      `pi --mode json -p --no-session --append-system-prompt <tmp>/compagnon-builder.md
  *       --tools read,write,edit,bash,grep,find,codemode [--model <m>]
  *       "Task: <step>"` in `repo`; NDJSON stdout parsed (message_end);
  *      SIGTERM then SIGKILL (5 s) on abort/timeout.
@@ -28,12 +28,12 @@
  *
  * Contract: doc/07 (levels, échecs, cleanup, one builder at a time — never
  * two builders on the same repo), doc/08 (hc never required), doc/09
- * (arborescence row builder.ts + lb-builder.md), doc/05 §gate.
+ * (arborescence row builder.ts + compagnon-builder.md), doc/05 §gate.
  *
  * Constraints (doc/09 + task): pure — `node:*` built-ins ONLY, no pi import;
  * erasable TypeScript (no enum/namespace/parameter properties); the module
  * never throws — `run()` always resolves (ok:false on failure); nothing
- * outside this file is modified (`lb-builder.md` is embedded below as a const,
+ * outside this file is modified (`compagnon-builder.md` is embedded below as a const,
  * written to a 0600 file in a mkdtemp dir at first use).
  *
  * AUTO-AUDIT — 10 attack vectors, covered by construction:
@@ -113,12 +113,12 @@ const STDERR_TAIL_CHARS = 4_000;
 
 /**
  * Embedded builder system prompt (doc/07 niveau 2) — written to
- * `<tmp>/lb-builder.md` with mode 0600 in a mkdtemp dir at first use.
+ * `<tmp>/compagnon-builder.md` with mode 0600 in a mkdtemp dir at first use.
  * It is a const here, NOT a runtime-loaded package file.
  */
-export const LB_BUILDER_PROMPT = `# lb-builder — system prompt of the pi-learn-build builder
+export const LB_BUILDER_PROMPT = `# compagnon-builder — system prompt of the pi-compagnon builder
 
-Tu es le builder de pi-learn-build. Implémente l'étape fournie, dans le repo fourni, UNIQUEMENT cette étape. Lance les tests si possible. Termine par : fichiers modifiés, décisions prises, tests + résultats. N'engage aucune conversation pédagogique.
+Tu es le builder de pi-compagnon. Implémente l'étape fournie, dans le repo fourni, UNIQUEMENT cette étape. Lance les tests si possible. Termine par : fichiers modifiés, décisions prises, tests + résultats. N'engage aucune conversation pédagogique.
 `;
 
 /**
@@ -368,7 +368,7 @@ export function createBuilder(opts: {
   let hcOk: boolean | null = null; // lazy detection cache
   let lastLevel: 1 | 2 | 3 | null = null;
   let running: Promise<BuilderResult> | null = null; // one builder at a time (vector 7)
-  let counter = -1; // lb-builder-<N>, N starts at sessionIndex()
+  let counter = -1; // compagnon-builder-<N>, N starts at sessionIndex()
   let hcTerminal: string | null = null; // live hc terminal awaiting cleanup
   let activeChild: ChildProcess | null = null; // level-2 child awaiting cleanup
   let activeKillTimer: ReturnType<typeof setTimeout> | undefined;
@@ -410,7 +410,7 @@ export function createBuilder(opts: {
     }
     // Audit V2: the pid suffix makes the name unique per process — two
     // concurrent sessions can never kill+rm each other's builder terminal.
-    return `lb-builder-${process.pid}-${counter++}`;
+    return `compagnon-builder-${process.pid}-${counter++}`;
   };
   const safeLabels = (): { space?: string; tab?: string } => {
     try {
@@ -596,8 +596,8 @@ export function createBuilder(opts: {
     const level = 2 as const;
     try {
       if (!tmpDir) {
-        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-builder-"));
-        fs.writeFileSync(path.join(tmpDir, "lb-builder.md"), LB_BUILDER_PROMPT, { encoding: "utf8", mode: 0o600 });
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-builder-"));
+        fs.writeFileSync(path.join(tmpDir, "compagnon-builder.md"), LB_BUILDER_PROMPT, { encoding: "utf8", mode: 0o600 });
       }
     } catch (error) {
       return {
@@ -609,7 +609,7 @@ export function createBuilder(opts: {
         changedFiles: [],
       };
     }
-    const promptPath = path.join(tmpDir, "lb-builder.md");
+    const promptPath = path.join(tmpDir, "compagnon-builder.md");
     const invocation = getPiInvocation(buildSubagentArgs(promptPath, step, safeModel(), safeProvider()));
 
     return await new Promise((resolve) => {

@@ -1,10 +1,10 @@
 ---
-name: learn-build
-description: Activate or resume learning-first development where you design and validate while the AI writes the code. Use when asked to learn while building, to turn on or resume learning mode, or when the work needs Build, Design and Implementation checkpoints with notes kept in .vibe-wise/. Covers one-time onboarding, state discovery, resuming pending decisions, and task-sized cadence. A local progress dashboard with flashcards and spaced repetition is available once the extension is loaded.
+name: compagnon
+description: Activate or resume learning-first development where you design and validate while the AI writes the code. Use when asked to learn while building, to turn on or resume learning mode, or when the work needs Build, Design and Implementation checkpoints with notes kept in .compagnon/. Covers one-time onboarding, state discovery, resuming pending decisions, and task-sized cadence. A local progress dashboard with flashcards and spaced repetition is available once the extension is loaded.
 disable-model-invocation: true
 ---
 
-# pi-learn-build — learn by building
+# pi-compagnon — learn by building
 
 Activate learning mode in the main conversation. Read [behavior.md](behavior.md)
 and follow it throughout normal development, not just during this command.
@@ -16,10 +16,10 @@ An ordinary build request in this mode retains that loop;
 only an explicit request to skip or pause bypasses it.
 Do not switch to a subagent or require manual coding by default.
 
-In pi this skill is invoked as `/skill:learn-build`. The extension also provides
-the `/learnbuild` commands (`learn`, `status`, `gate on|off`, and more as they
+In pi this skill is invoked as `/skill:compagnon`. The extension also provides
+the `/compagnon` commands (`learn`, `status`, `gate on|off`, and more as they
 ship: `pause`, `resume`, `level`, `ship`, `reset`, `mode`, `dashboard`,
-`builder`); `/learnbuild learn` simply dispatches this skill. If the extension
+`builder`); `/compagnon learn` simply dispatches this skill. If the extension
 is not loaded, everything here still happens through this skill and chat.
 
 ## Tools
@@ -27,7 +27,7 @@ is not loaded, everything here still happens through this skill and chat.
 - Read these guides and the learner's notes with `read`. Never print a file with a
   shell `cat`.
 - Discover optional learner-state files with `fffind` before reading them; pi has no
-  separate glob step. A missing `.vibe-wise/` directory is normal first-time setup,
+  separate glob step. A missing `.compagnon/` directory is normal first-time setup,
   not an error. Look for the specific file you need; never run `ls` on a directory
   that may not exist, and never hide a real read failure behind a conditional.
 - Use `grep` when you only need matching lines from the notes instead of loading a
@@ -40,18 +40,18 @@ make a successful instruction read look like a failed tool call.
 
 ## Locate state
 
-Starting at the current working directory, look upward for `.vibe-wise/` or legacy
-`.sensible-vibes/`, preferring `.vibe-wise/` when both exist at the same level,
+Starting at the current working directory, look upward for `.compagnon/` or legacy
+`.sensible-vibes/`, preferring `.compagnon/` when both exist at the same level,
 stopping at the nearest `.git` directory or file (including a worktree root).
 Use the nearest existing state directory within that boundary. Without Git, check
 only the current directory; don't search its parents. Keep using legacy
 notes in place; never merge, move, or reset them automatically. If there is none,
-create `.vibe-wise/` at the Git root, or current directory without Git. Do not use
+create `.compagnon/` at the Git root, or current directory without Git. Do not use
 state from a parent repository, another worktree, or the installed plugin folder.
 Do not follow symlinked state directories or files; explain the issue instead.
 
 Test one level at a time with `fffind` for the files you need
-(`.vibe-wise/profile.md`, `.sensible-vibes/profile.md`) instead of listing
+(`.compagnon/profile.md`, `.sensible-vibes/profile.md`) instead of listing
 directories. Stop at the first candidate you find, even if it turns out to be
 incomplete or unreadable.
 
@@ -81,17 +81,17 @@ invoked.
 - If no profile exists, read [onboarding.md](onboarding.md) and run onboarding.
   Use [state-templates.md](state-templates.md) when creating state.
 
-Invoking `/skill:learn-build` again resets nothing: it resumes. If context was
+Invoking `/skill:compagnon` again resets nothing: it resumes. If context was
 compacted and you are unsure whether a decision is pending, re-read `progress.md`
 before acting.
 
 ## Ask, don't guess
 
-For confirmation and onboarding questions, use the `lb_question` tool when it
+For confirmation and onboarding questions, use the `compagnon_question` tool when it
 is available in your tool set: one question per call, 2–4 short options with
 brief descriptions, and an optional header of at most 12 characters. For an
 Implementation checkpoint, pass `grants: "implement"` so the learner's approval
-is recorded. If `lb_question` is not available, ask in chat text instead:
+is recorded. If `compagnon_question` is not available, ask in chat text instead:
 state the question, list its options as a numbered list (`1.`, `2.`, `3.`, at
 most four), then end your turn and wait for the learner's explicit reply.
 Never pick an option for them, never continue on an assumed answer, and never
@@ -126,7 +126,7 @@ on.
 
 ## State
 
-Notes live in `.vibe-wise/` (or existing legacy `.sensible-vibes/`), not in the
+Notes live in `.compagnon/` (or existing legacy `.sensible-vibes/`), not in the
 package folder: `profile.md` (compact snapshot), `progress.md` (dated journal,
 including pending decisions), `project-map.md` (how the system works),
 `domain-map.md` (the learner's domain terms mapped to engineering ideas, only
@@ -144,11 +144,11 @@ deletes notes.
 
 When the extension is loaded, learning state restores automatically at session
 start and after compaction, and an optional mechanical gate (off by default,
-`/learnbuild gate on`) can block writes until an Implementation checkpoint is
+`/compagnon gate on`) can block writes until an Implementation checkpoint is
 approved. A local progress dashboard (default `http://127.0.0.1:4747`, started by
 the extension) shows the live lesson, due flashcards, and quiz history; in
 interactive sessions it opens automatically once per session. Review cards can
-also run in chat with the `learn-build-review` skill. When the extension is NOT
+also run in chat with the `compagnon-review` skill. When the extension is NOT
 loaded, the skill works alone in plain chat. There are no
 external dependencies: no Context7, no Python, no MCP server, no remote
 service.
