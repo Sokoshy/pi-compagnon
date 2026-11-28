@@ -118,3 +118,38 @@ rapport final si elles changent un comportement documenté.
   statements ») ; ship 5 « test fix » → écriture permise ; level 1
   restauré ; pause/resume → ligne Learning mode du profil ; reset →
   templates frais + backup reset-ISO complet + deck global intact.
+
+## Phase 3 (deck, dashboard, widget)
+
+- **D22 — décisions deck (p3a, résumé)** : deck dir injectable (param
+  `dir`, défaut learnBuildDir()) ; agents lwc non portés (pas de header
+  dashboard) ; mode non porté (config.ts) ; carte + `firstTry` ; deck
+  corrompu → empty + .bak ; erreurs de validation d'input lèvent (glue
+  attrape) ; la règle de couverture concept→carte et le restore shaky max
+  5 sont de la GLUE (index/phase 4) ; progress() sans mode (fusion par la
+  glue). Détails : tasks/p3a-report.md §4.
+
+## Phase 3 (intégration, orchestrateur)
+
+- **D23 — widget × modes** : TUI `setWidget` belowEditor ; RPC même appel
+  fire-and-forget (info via events) ; print/JSON no-op silencieux. doc/06
+  aligné sur la matrice doc/08 (qui faisait foi). Le widget ne crash jamais
+  la session (refresh entier en try/catch).
+- **D24 — sémantique reveal** : port fidèle lwc — la réponse POST
+  `/api/answer` contient correct_answer+explanation APRÈS que
+  l'utilisateur a répondu (y compris faux) ; le POOL `/api/state` ne
+  contient jamais answerIndex, les backs sont null (verso via
+  `/api/reveal` explicite), et `reveal` n'apparaît qu'après une tentative
+  CORRECTE (une question ratée reste un vrai retry). doc/06 « jamais
+  envoyée AVANT la réponse de l'utilisateur » = ceci.
+- **D25 — glue deck** : `lb_answer` inline utilise `source: "agent"`
+  (reporté=true ; seul "dashboard" est non-reporté → ligne
+  `learnbuild-quiz-report` au run suivant via takeUnreported) ;
+  `/learnbuild dashboard` n'ouvre le navigateur que si `autoOpen` (doc/04) ;
+  stepInfo du widget = mode (pas le titre de leçon, non-dupliqué) ; la
+  règle de couverture concept→carte est un warning texte de lb_lesson
+  complete (jamais un blocage — « score partiel autorisé »).
+- Vérifié en vrai navigateur (Ardia) : Live (leçon+critique+predict
+  verrouillé→réponse→serveur note 200→verdict+note déverrouillée), Review
+  (« Nothing due · 1 card in your deck »), Quiz (Passed/To retry),
+  E2E RPC 12/12, tests 121/121.

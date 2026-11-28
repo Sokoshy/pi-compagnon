@@ -140,6 +140,21 @@ no quiz interruption, no waiting on review material, and in this phase no gate â
 if the learner asks to go fast or code directly, do it for the current task and
 keep the notes updated.
 
+## Run the deck alongside the loop (extension sidecar)
+
+When the `lb_lesson`, `lb_items`, and `lb_answer` tools are available, teach in
+parallel instead of only in chat: `lb_lesson create` once per task right after the
+learner's design decisions, then `lb_items` as the step progresses â€” a
+predict-first quiz before writing the code, check/diff questions after it, short
+notes for concepts you explained, and atomic flashcards for durable recall. At the
+step's implementation report, `lb_lesson complete` with the concept names you
+taught; every named concept should end up with at least one tagged flashcard.
+Grade with `lb_answer`, never by judging yourself. Dashboard quiz answers come
+back to you as a one-line report on the next run; clarify each missed question in
+one phrase. Deck work never interrupts the build, and a review is never launched
+mid-task: if the learner asks to review, point them at the dashboard or the
+`learn-build-review` skill at a natural pause.
+
 ## Preserve evidence
 
 Keep `profile.md` a compact snapshot of current preferences and understanding.

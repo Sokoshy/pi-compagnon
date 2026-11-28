@@ -56,7 +56,8 @@ learnbuild ▸ étape 4/… · level 1 · gate off
 deck: 3 dues (prochaine: react-effects) · leçon: Sessions · progress: 12 cartes
 dashboard: http://127.0.0.1:4747
 ```
-Rafraîchi sur `turn_end`. En RPC/print : no-op silencieux (l'info passe par notify/texte).
+Rafraîchi sur `turn_end`. En RPC : même appel `setWidget`, fire-and-forget (info via
+events, cf. doc/08) ; en print/JSON : no-op silencieux.
 
 ## Rappel des cartes dues
 **Une fois par session**, à une pause naturelle, **jamais au milieu d'une tâche** — une ligne : « 3 cartes dues dans le dashboard (Review). » Jamais de quiz lancé par le LLM sans demande.

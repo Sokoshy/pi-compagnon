@@ -37,9 +37,31 @@ import {
 	type GateHandle,
 	MUTATION_BUDGET,
 } from "./gate.ts";
+import {
+	createLesson, addItems, completeLesson, answerQuiz, dueCards, loadDeck,
+	takeUnreported, progress, gradeCard, writeConcepts, type Lesson,
+} from "./deck.ts";
+import { learnBuildDir } from "./config.ts";
+import { Type } from "typebox";
+import { StringEnum } from "@earendil-works/pi-ai";
+import { registerWidget, type WidgetSnapshot } from "./widget.ts";
+import { createDashboard, openBrowser } from "./server.ts";
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL_DIR = path.join(PKG_DIR, "skills", "learn-build");
+
+// Dashboard page, read once per process (missing file degrades to a stub).
+let dashboardPageCache: string | null = null;
+function dashboardPage(): string {
+	if (dashboardPageCache == null) {
+		try {
+			dashboardPageCache = fs.readFileSync(path.join(PKG_DIR, "dashboard", "dashboard.html"), "utf8");
+		} catch {
+			dashboardPageCache = "<!doctype html><meta charset=\"utf-8\"><title>pi-learn-build</title><p>dashboard page missing</p>";
+		}
+	}
+	return dashboardPageCache;
+}
 
 const COMPACT_INSTRUCTIONS = [
 	"pi-learn-build is active in this session.",
@@ -187,6 +209,234 @@ export default function (pi: ExtensionAPI): void {
 	});
 
 	// ------------------------------------------------------------------
+	// Learning tools (doc/09): lb_lesson, lb_items, lb_answer.
+	// Grading always happens in deck.ts (never the LLM), for the dashboard
+	// and inline answers alike.
+	// ------------------------------------------------------------------
+	const DECK_DIR = learnBuildDir();
+	const lessonResult = (lesson: Lesson) => ({
+		content: [{ type: "text" as const, text: `Lesson ready: ${lesson.title} (id ${lesson.id}, project ${lesson.project}). Add notes/quiz/flashcards with lb_items.` }],
+		details: { lesson_id: lesson.id, title: lesson.title, project: lesson.project },
+	});
+
+	pi.registerTool({
+		name: "lb_lesson",
+		label: "Learn Build Lesson",
+		description:
+			"Start a lesson for the current build task (once per task), or complete it when the step is done. Lessons appear live in the dashboard (http://127.0.0.1:4747).",
+		parameters: Type.Object({
+			action: StringEnum(["create", "complete"] as const),
+			title: Type.Optional(Type.String({ description: "Short task name, e.g. 'Add session login'" })),
+			goal: Type.Optional(Type.String()),
+			critique: Type.Optional(Type.String({ description: "Your honest review of the request, incl. a better approach if you proposed one." })),
+			tags: Type.Optional(Type.Array(Type.String())),
+			lesson_id: Type.Optional(Type.String()),
+			summary: Type.Optional(Type.String({ description: "One or two sentences on what was built." })),
+			changes: Type.Optional(Type.Array(Type.Object({ file: Type.Optional(Type.String()), what: Type.String(), why: Type.String() }))),
+			concepts: Type.Optional(Type.Array(Type.String(), { description: "Concept names this lesson teaches; each must end up with at least one tagged flashcard." })),
+		}),
+		executionMode: "sequential",
+		exposure: "model-only",
+		promptGuidelines: [
+			"Use lb_lesson with action \"create\" at the start of a learning task (after the learner's design decisions), and action \"complete\" after the implementation report.",
+			"Use lb_lesson with action \"complete\" and the concepts list when finishing a step; name the concepts you taught so the deck tracks them.",
+		],
+		async execute(_id, params, _signal, _onUpdate, ctx) {
+			try {
+				if (params.action === "create") {
+					if (!params.title) {
+						return { content: [{ type: "text", text: "lb_lesson: title is required to create a lesson." }], details: {}, isError: true };
+					}
+					const lesson = createLesson(DECK_DIR, { title: params.title, goal: params.goal, critique: params.critique, tags: params.tags }, ctx.cwd);
+					return lessonResult(lesson);
+				}
+				if (!params.lesson_id) {
+					return { content: [{ type: "text", text: "lb_lesson: lesson_id is required to complete a lesson." }], details: {}, isError: true };
+				}
+				const result = completeLesson(DECK_DIR, {
+					lesson_id: params.lesson_id, summary: params.summary,
+					changes: params.changes, concepts: params.concepts,
+				});
+				// Coverage rule (doc/06): a named concept must have ≥1 tagged card.
+				const uncovered = (params.concepts ?? []).filter(
+					(c) => !loadDeck(DECK_DIR).cards.some((card) => card.tags.includes(c)),
+				);
+				const warn = uncovered.length
+					? ` Coverage warning: no flashcard tagged ${uncovered.map((c) => `"${c}"`).join(", ")} — add one with lb_items (a named concept must become at least one tagged card).`
+					: "";
+				return {
+					content: [{ type: "text", text: `Lesson complete: ${result.lesson.title}. Score: ${result.score.correctFirstTry}/${result.score.answered} correct first try; ${result.cards} cards.${warn}` }],
+					details: { lesson_id: params.lesson_id, score: result.score, cards: result.cards, uncovered_concepts: uncovered },
+				};
+			} catch (error) {
+				return { content: [{ type: "text", text: `lb_lesson: ${error instanceof Error ? error.message : String(error)}` }], details: {}, isError: true };
+			}
+		},
+	});
+
+	pi.registerTool({
+		name: "lb_items",
+		label: "Learn Build Items",
+		description:
+			"Add learning items to a lesson: notes (micro-lessons), quiz (2-4 options, answer_index, explanation), flashcards (front/back/tags), changes (diff walkthrough {file, what, why}), summary. Appears live in the dashboard.",
+		parameters: Type.Object({
+			lesson_id: Type.String(),
+			notes: Type.Optional(Type.Array(Type.Object({ title: Type.String(), body: Type.String() }))),
+			quiz: Type.Optional(Type.Array(Type.Object({
+				question: Type.String(),
+				options: Type.Array(Type.String(), { minItems: 2, maxItems: 4 }),
+				answer_index: Type.Integer(),
+				explanation: Type.String({ description: "Why the right answer is right. Never revealed before the learner answers." }),
+				tags: Type.Optional(Type.Array(Type.String())),
+				kind: Type.Optional(StringEnum(["predict", "check", "diff"] as const)),
+			}))),
+			flashcards: Type.Optional(Type.Array(Type.Object({
+				front: Type.String(), back: Type.String(),
+				tags: Type.Optional(Type.Array(Type.String())),
+			}))),
+			changes: Type.Optional(Type.Array(Type.Object({ file: Type.Optional(Type.String()), what: Type.String(), why: Type.String() }))),
+			summary: Type.Optional(Type.String()),
+		}),
+		executionMode: "sequential",
+		exposure: "model-only",
+		promptGuidelines: [
+			"Use lb_items right after lb_lesson create, and as the step progresses: predict-first quiz before the code, check/diff quiz after it, notes for the concepts you explained, flashcards for durable recall (one atomic idea each).",
+		],
+		async execute(_id, params) {
+			try {
+				const { cards, quizzes } = addItems(DECK_DIR, params);
+				return {
+					content: [{ type: "text", text: `Added ${cards.length} flashcard(s), ${quizzes.length} quiz item(s), ${(params.notes ?? []).length} note(s). Quiz ids: ${quizzes.map((q) => q.id).join(", ") || "none"}.` }],
+					details: { flashcard_ids: cards.map((c) => c.id), quiz_ids: quizzes.map((q) => q.id) },
+				};
+			} catch (error) {
+				return { content: [{ type: "text", text: `lb_items: ${error instanceof Error ? error.message : String(error)}` }], details: {}, isError: true };
+			}
+		},
+	});
+
+	pi.registerTool({
+		name: "lb_answer",
+		label: "Learn Build Answer",
+		description:
+			"Grade the learner's answer. For quizzes (inline mode): pass quiz_id and chosen_index. For flashcard reviews: pass card_id and grade (again/hard/good/easy). Grading happens outside the LLM (same engine as the dashboard).",
+		parameters: Type.Object({
+			quiz_id: Type.Optional(Type.String()),
+			chosen_index: Type.Optional(Type.Integer()),
+			card_id: Type.Optional(Type.String()),
+			grade: Type.Optional(StringEnum(["again", "hard", "good", "easy"] as const)),
+		}),
+		executionMode: "sequential",
+		exposure: "model-only",
+		promptGuidelines: [
+			"Use lb_answer to grade an inline quiz answer (quiz_id + chosen_index) or a flashcard review grade (card_id + grade); never judge correctness yourself.",
+		],
+		async execute(_id, params) {
+			try {
+				if (params.quiz_id != null) {
+					const r = answerQuiz(DECK_DIR, { quiz_id: params.quiz_id, chosen_index: params.chosen_index ?? -1, source: "agent" });
+					return {
+						content: [{ type: "text", text: r.correct ? `Correct: ${r.correct_answer}.` : `Not correct — the answer was: ${r.correct_answer}. ${r.explanation}` }],
+						details: r,
+					};
+				}
+				if (params.card_id != null && params.grade) {
+					const r = gradeCard(DECK_DIR, { card_id: params.card_id, grade: params.grade });
+					return {
+						content: [{ type: "text", text: `Card scheduled: next review in ${r.interval_days} day(s).` }],
+						details: r,
+					};
+				}
+				return { content: [{ type: "text", text: "lb_answer: pass quiz_id+chosen_index, or card_id+grade." }], details: {}, isError: true };
+			} catch (error) {
+				return { content: [{ type: "text", text: `lb_answer: ${error instanceof Error ? error.message : String(error)}` }], details: {}, isError: true };
+			}
+		},
+	});
+
+	// ------------------------------------------------------------------
+	// Dashboard (lazy start, auto-open once per session) + widget.
+	// ------------------------------------------------------------------
+	const dashboard = createDashboard({
+		getDeckDir: () => DECK_DIR,
+		getPort: () => config.dashboard.port,
+		getPage: dashboardPage,
+	});
+	let autoOpened = false;
+	const ensureDashboard = async (ctx: { mode: string; hasUI: boolean }) => {
+		try {
+			const url = await dashboard.start();
+			if (!url) return null;
+			if (!autoOpened && config.dashboard.autoOpen && ctx.hasUI && ctx.mode === "tui") {
+				autoOpened = true;
+				if (!(await dashboard.viewerActive())) openBrowser(url);
+			}
+			return url;
+		} catch {
+			return null;
+		}
+	};
+
+	const widget = registerWidget(pi);
+	const refreshWidget = async (ctx: { cwd: string }) => {
+		try {
+			const prog = progress(DECK_DIR);
+			const due = dueCards(DECK_DIR, { limit: 100 });
+			const live = loadDeck(DECK_DIR).lessons.filter((l) => l.status === "live").slice(-1)[0];
+			widget.refresh({
+				level: config.level,
+				levelName: levelSpec(config.level).name,
+				gateOn: gateState.enabled && !isShipped(),
+				shipped: isShipped(),
+				budget: gateState.budget,
+				stepInfo: config.mode !== "off" ? config.mode : undefined,
+				dueCount: prog.cards_due,
+				nextDueTag: due[0]?.tags.find((t) => t !== "missed"),
+				lessonTitle: live?.title,
+				totalCards: prog.cards,
+				dashboardUrl: dashboard.url(),
+			});
+		} catch {
+			// the widget never breaks the session
+		}
+	};
+
+	// Unreported dashboard answers → one line at the next turn (doc/06).
+	pi.on("before_agent_start", (event) => {
+		try {
+			if (event.messageType === "custom") return;
+			const unreported = takeUnreported(DECK_DIR);
+			if (unreported.length === 0) return;
+			const correct = unreported.filter((u) => u.correct).length;
+			const missed = unreported.filter((u) => !u.correct);
+			const missedLine = missed.length
+				? ` Missed: ${missed.map((m) => `"${m.question}"`).join("; ")} → clarify each in ONE phrase.`
+				: "";
+			const text = `Dashboard quiz report (${unreported.length} answer${unreported.length > 1 ? "s" : ""}: ${correct} correct).${missedLine}`;
+			pi.sendMessage({ customType: "learnbuild-quiz-report", content: text, display: false });
+		} catch {
+			// reporting is best-effort
+		}
+	});
+
+	pi.on("turn_end", (_event, ctx) => {
+		refreshWidget(ctx);
+		try {
+			writeConcepts(DECK_DIR);
+		} catch {
+			/* best effort */
+		}
+	});
+
+	pi.on("session_shutdown", () => {
+		try {
+			dashboard.stop();
+		} catch {
+			/* ignore */
+		}
+	});
+
+	// ------------------------------------------------------------------
 	// Restore: session_start (all reasons) + re-injection after compaction.
 	// Pointers only, no turn triggered, silent on any error.
 	// ------------------------------------------------------------------
@@ -215,6 +465,9 @@ export default function (pi: ExtensionAPI): void {
 			/* keep previous config */
 		}
 		injectRestore(ctx);
+		// Session-scoped resources (docs: no background resource from the factory).
+		void ensureDashboard(ctx);
+		void refreshWidget(ctx);
 	});
 
 	pi.on("session_before_compact", (event) => {
@@ -239,6 +492,7 @@ export default function (pi: ExtensionAPI): void {
 		"learn", "status", "gate on", "gate off",
 		"level 0", "level 1", "level 2", "level 3", "level 4", "level 5",
 		"ship", "pause", "resume", "reset",
+		"dashboard", "mode sidecar", "mode inline", "mode light", "mode off",
 	];
 
 	pi.registerCommand("learnbuild", {
@@ -424,6 +678,36 @@ export default function (pi: ExtensionAPI): void {
 							"error",
 						);
 					}
+					return;
+				}
+				if (sub === "dashboard") {
+					const url = await ensureDashboard(ctx);
+					if (!url) {
+						ctx.ui.notify("Dashboard could not start (no free port). Set dashboard.port in ~/.learn-build/config.json.", "error");
+						return;
+					}
+					ctx.ui.notify(`Dashboard: ${url}`, "info");
+					if (config.dashboard.autoOpen && ctx.mode === "tui" && !(await dashboard.viewerActive())) openBrowser(url);
+					return;
+				}
+
+				if (sub === "mode") {
+					const value = rest[0];
+					if (value !== "sidecar" && value !== "inline" && value !== "light" && value !== "off") {
+						ctx.ui.notify("Usage: /learnbuild mode sidecar|inline|light|off", "warning");
+						return;
+					}
+					config.mode = value;
+					if (value === "off" && config.level !== 0) config.level = 0; // mode off ⇔ level 0 (doc/05)
+					if (value !== "off" && config.level === 0) config.level = 1;
+					saveConfig(config);
+					appendStatus(`mode ${value}`);
+					ctx.ui.notify(
+						value === "off"
+							? "Learning mode off: no checkpoints, no lessons (equivalent to level 0)."
+							: `Learning mode: ${value}.`,
+						"info",
+					);
 					return;
 				}
 

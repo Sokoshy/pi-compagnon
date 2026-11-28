@@ -1,6 +1,6 @@
 ---
 name: learn-build
-description: Activate or resume learning-first development where you design and validate while the AI writes the code. Use when asked to learn while building, to turn on or resume learning mode, or when the work needs Build, Design and Implementation checkpoints with notes kept in .vibe-wise/. Covers one-time onboarding, state discovery, resuming pending decisions, and task-sized cadence. A progress dashboard and flashcards arrive in later phases.
+description: Activate or resume learning-first development where you design and validate while the AI writes the code. Use when asked to learn while building, to turn on or resume learning mode, or when the work needs Build, Design and Implementation checkpoints with notes kept in .vibe-wise/. Covers one-time onboarding, state discovery, resuming pending decisions, and task-sized cadence. A local progress dashboard with flashcards and spaced repetition is available once the extension is loaded.
 disable-model-invocation: true
 ---
 
@@ -136,9 +136,11 @@ deletes notes.
 When the extension is loaded, learning state restores automatically at session
 start and after compaction, and an optional mechanical gate (off by default,
 `/learnbuild gate on`) can block writes until an Implementation checkpoint is
-approved. A dashboard with flashcards and spaced repetition arrives in a later
-phase; until then, if the learner asks for review cards, say they are coming
-and offer to record the concept in `progress.md` meanwhile. There are no
+approved. A local progress dashboard (default `http://127.0.0.1:4747`, started by
+the extension) shows the live lesson, due flashcards, and quiz history; in
+interactive sessions it opens automatically once per session. Review cards can
+also run in chat with the `learn-build-review` skill. When the extension is NOT
+loaded, the skill works alone in plain chat. There are no
 external dependencies: no Context7, no Python, no MCP server, no remote
 service.
 

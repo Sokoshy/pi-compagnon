@@ -18,8 +18,10 @@ What is adapted from each source:
   `state-templates.md`, adapted to pi tools, pi questions, and a skill-only package.
 - **socratiskill** — the autonomy dial and the mechanical gate. Not ported yet;
   planned for a later phase.
-- **learn-with-claude** — the progress dashboard, the SM-2 deck, and non-blocking
-  parallel review. Not ported yet; planned for a later phase.
+- **learn-with-claude** — the SM-2 deck (`mcp/store.js` ported as
+  `extensions/deck.ts`), the dashboard server and page (`mcp/dashboard.js`/
+  `dashboard.html` adapted as `extensions/server.ts` and
+  `dashboard/dashboard.html`), and non-blocking parallel review.
 
 ---
 
