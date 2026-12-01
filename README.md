@@ -88,7 +88,7 @@ Full detail: [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 | `/compagnon dashboard` | Start the server if needed and show the URL (no browser) |
 | `/compagnon dashboard open` | Show the URL and open it in the system browser (if a UI exists) |
 | `/compagnon dashboard auto-open on\|off` | Persist `dashboard.autoOpen` in `config.json` (browser auto-open at launch) |
-| `/compagnon builder auto\|hc\|subagent` | Force the builder adapter (default: auto = hc if available) |
+| `/compagnon builder auto\|hc\|subagent` | Force the builder adapter for the session (default: auto = hc if available; persisted globally). Precedence: this command > `Builder:` line in the project's `.compagnon/profile.md` > global `config.json` |
 | `/skill:compagnon` | Direct skill invocation (without the extension command) |
 
 ## The dial (autonomy levels)
@@ -109,6 +109,8 @@ Full detail: [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 | 1. **hc terminal** | `hc` available | `hc run --bg --name compagnon-builder-<pid>-N pi -ne "<step>"` → `hc wait` + `hc read --json` → `git diff` → validation. Herdr pane if Herdr runs, CLI otherwise. |
 | 2. **Bundled pi subagent** | hc unavailable | Internal spawn `pi --mode json -p --no-session -ne --append-system-prompt <compagnon-builder>` → isolated pi process → diff → validation. |
 | 3. **Main agent** | No spawn possible | Codes inline (equivalent to dial level 1). |
+
+Per-project override: a `Builder: auto|hc|subagent|external <name>` line in `.compagnon/profile.md` (e.g. `Builder: external t3code`). `external` disables the internal builder for that project — approvals grant the write budget to the main agent, and the session-restore message injects the instruction + the embedded builder prompt so the LLM delegates each approved step to a sub-agent orchestrated by the named tool (T3 Code `delegate_task`, …). The builder also inherits the session's live provider/model (tracked on every `model_select`), fails fast before spawning when the provider has no credentials, and passes env-sourced API keys to the child via a throwaway `--agent-dir`. See `doc/07-BUILDER.md`.
 
 ## Dashboard
 

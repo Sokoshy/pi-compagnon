@@ -77,7 +77,7 @@ Détail complet : [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 | `/compagnon dashboard` | Démarre le serveur si besoin, affiche l'URL (sans navigateur) |
 | `/compagnon dashboard open` | Affiche l'URL et l'ouvre dans le navigateur système (si UI dispo) |
 | `/compagnon dashboard auto-open on\|off` | Persiste `dashboard.autoOpen` dans `config.json` (auto-open au lancement) |
-| `/compagnon builder auto\|hc\|subagent` | Force l'adaptateur builder (défaut : auto = hc si dispo, sinon subagent) |
+| `/compagnon builder auto\|hc\|subagent` | Force l'adaptateur builder pour la session (défaut : auto = hc si dispo ; persisté globalement). Précédence : cette commande > ligne `Builder:` du `.compagnon/profile.md` du projet > `config.json` global |
 | `/skill:compagnon` | Invocation directe du skill (sans la commande extension) |
 
 ## Le dial (niveaux d'autonomie)
@@ -98,6 +98,8 @@ Détail complet : [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 | 1. **Terminal hc** | `hc` dispo | `hc run --bg --name compagnon-builder-<pid>-N pi -ne "<étape>"` → `hc wait` + `hc read --json` → `git diff` → validation. Pane Herdr si Herdr tourne, sinon CLI. |
 | 2. **Subagent pi bundlé** | hc indispo | Spawn interne `pi --mode json -p --no-session -ne --append-system-prompt <compagnon-builder>` → process pi isolé → diff → validation. |
 | 3. **Agent principal** | Aucun spawn possible | Il code inline (équivalent au niveau 1 du dial). |
+
+Override par projet : une ligne `Builder: auto|hc|subagent|external <nom>` dans `.compagnon/profile.md` (ex. `Builder: external t3code`). `external` désactive le builder interne pour ce projet — une approbation **grant** le budget d'écriture à l'agent principal, et le message de restore injecte l'instruction + le prompt builder embarqué pour que le LLM délègue chaque étape approuvée à un sous-agent orchestré par l'outil nommé (T3 Code `delegate_task`, …). Le builder hérite aussi du provider/modèle **vivant** de la session (suivi à chaque `model_select`), échoue vite avant tout spawn si le provider n'a pas de credentials, et passe les clés API sourcées en env au child via un `--agent-dir` jetable. Voir `doc/07-BUILDER.md`.
 
 ## Dashboard
 
