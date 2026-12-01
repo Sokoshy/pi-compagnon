@@ -575,6 +575,31 @@ test("config: save is atomic, creates the directory and round-trips", (t) => {
   assert.deepEqual(JSON.parse(fs.readFileSync(configFilePath(), "utf8")), wanted);
 });
 
+test("config: an existing host dir without marker receives missing legacy files", (t) => {
+  const home = tempHome(t);
+  const legacy = path.join(home, ".compagnon");
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(path.join(legacy, "config.json"), JSON.stringify({ level: 4 }), "utf8");
+  fs.writeFileSync(path.join(legacy, "deck.json"), JSON.stringify({ version: 1, lessons: [] }), "utf8");
+
+  const host = path.join(home, ".compagnon", "pi");
+  fs.mkdirSync(host, { recursive: true });
+  fs.writeFileSync(
+    path.join(host, "deck.json"),
+    JSON.stringify({ version: 1, lessons: [{ id: "host" }] }),
+    "utf8",
+  );
+
+  assert.equal(loadConfig().level, 4);
+  assert.equal(fs.existsSync(path.join(host, "config.json")), true);
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(host, "deck.json"), "utf8")).lessons[0].id,
+    "host",
+    "existing host state is never overwritten",
+  );
+  assert.ok(fs.existsSync(path.join(legacy, MIGRATION_MARKER_NAME)));
+});
+
 test("config: save returns false instead of throwing", (t) => {
   const home = tempHome(t);
   // A file where the directory should be makes every write fail.

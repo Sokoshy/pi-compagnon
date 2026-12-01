@@ -4,7 +4,7 @@
 > The AI writes the code; you design, decide and validate. Never the other way around.
 
 > **Status: v0.1 shipped** — all phases delivered (skill, extension, dashboard, builder, non-software
-> domains), 190 tests green, real E2E. Docs: [`doc/`](doc/) (French) ·
+> domains), 191 tests green, real E2E. Docs: [`doc/`](doc/) (French) ·
 > [README en français](README.fr.md)
 
 ---

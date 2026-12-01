@@ -99,26 +99,63 @@ export function configFilePath(): string {
 /**
  * One-time migration from the legacy `~/.compagnon/` to this harness's
  * `~/.compagnon/pi/`: copy `config.json`, `deck.json` and `concepts.json`
- * when the host directory does not exist yet and no marker file is present.
+ * once, when no marker file is present.
  *
- * The copies are staged in a temp directory renamed into place, so the host
- * directory appears with all its files at once or not at all. The legacy
- * directory is NEVER deleted nor modified beyond the marker, and any failure
- * is swallowed (fail-open): learning must never prevent a session from
- * starting — the next start simply retries. Never throws.
+ * A missing host directory is staged and renamed into place, so it appears
+ * with all its files at once or not at all. If the host directory already
+ * exists (created by an older run), only the missing files are copied and
+ * existing host state is never overwritten. The legacy directory is NEVER
+ * deleted nor modified beyond the marker, and any failure is swallowed
+ * (fail-open): learning must never prevent a session from starting — the next
+ * start simply retries. Never throws.
  */
 export function migrateLegacyGlobalDir(): void {
   try {
     const host = compagnonDir();
     const legacy = legacyCompagnonDir();
-    if (fs.existsSync(host) || !fs.existsSync(legacy)) return;
-    if (fs.existsSync(path.join(legacy, MIGRATION_MARKER_NAME))) return;
-    // Stage beside the host directory (same filesystem → rename is atomic).
+    const marker = path.join(legacy, MIGRATION_MARKER_NAME);
+    const writeMarker = () => fs.writeFileSync(marker, `${new Date().toISOString()}\n`, { mode: 0o600 });
+    if (fs.existsSync(marker) || !fs.existsSync(legacy)) return;
+
+    // Host dir already exists (older run): fill only the missing files.
+    if (fs.existsSync(host)) {
+      for (const name of MIGRATABLE_FILE_NAMES) {
+        const src = path.join(legacy, name);
+        const dst = path.join(host, name);
+        if (!fs.existsSync(src) || fs.existsSync(dst)) continue;
+        const tmp = path.join(
+          path.dirname(host),
+          `.${name}.migrate.${process.pid}.${Date.now()}.tmp`,
+        );
+        try {
+          const data = fs.readFileSync(src);
+          const fd = fs.openSync(tmp, "w", 0o600);
+          try {
+            fs.writeFileSync(fd, data);
+            fs.fsyncSync(fd); // a crash never leaves a half-written copy
+          } finally {
+            fs.closeSync(fd);
+          }
+          fs.renameSync(tmp, dst);
+        } catch {
+          try {
+            fs.rmSync(tmp, { force: true });
+          } catch {
+            /* best effort: a stray temp file is inert */
+          }
+        }
+      }
+      writeMarker();
+      return;
+    }
+
+    // Fresh host dir: stage all existing legacy files, then rename into place.
     const staging = path.join(
       path.dirname(host),
       `.${HOST_DIR_NAME}.migrate.${process.pid}.${Date.now()}.tmp`,
     );
     let staged = false;
+    let copied = false;
     try {
       fs.mkdirSync(staging, { recursive: true });
       staged = true;
@@ -136,9 +173,16 @@ export function migrateLegacyGlobalDir(): void {
         } finally {
           fs.closeSync(fd);
         }
+        copied = true;
       }
       // Another process may have migrated meanwhile: never overwrite it.
       if (fs.existsSync(host)) return;
+      if (!copied) {
+        fs.rmSync(staging, { recursive: true, force: true });
+        staged = false;
+        writeMarker();
+        return;
+      }
       fs.renameSync(staging, host);
       staged = false;
     } finally {
@@ -150,7 +194,7 @@ export function migrateLegacyGlobalDir(): void {
         }
       }
     }
-    fs.writeFileSync(path.join(legacy, MIGRATION_MARKER_NAME), `${new Date().toISOString()}\n`, { mode: 0o600 });
+    writeMarker();
   } catch {
     // fail-open: defaults carry the session; the next start retries
   }
