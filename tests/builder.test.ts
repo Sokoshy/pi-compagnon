@@ -181,6 +181,78 @@ test("buildSubagentArgs: ordre des flags doc/07, --model optionnel, Task: litté
 });
 
 // ---------------------------------------------------------------------------
+// Vecteur 11 — provider + credentials (fail fast, --agent-dir)
+// ---------------------------------------------------------------------------
+
+test("buildHcRunArgs: agentDir optionnel → --agent-dir après provider/model, avant le `--` final", () => {
+  const args = buildHcRunArgs("b-1", STEP, {}, "m1", "prov1", "/tmp/agentdir");
+  const piAt = args.indexOf("pi");
+  assert.deepEqual(args.slice(piAt + 2, piAt + 8), ["--provider", "prov1", "--model", "m1", "--agent-dir", "/tmp/agentdir"]);
+  const lastDash = args.lastIndexOf("--");
+  assert.ok(args.indexOf("--agent-dir") < lastDash, "--agent-dir reste une option pi, pas le prompt");
+  const noDir = buildHcRunArgs("b-2", STEP, {}, "m1", "prov1");
+  assert.ok(!noDir.includes("--agent-dir"));
+});
+
+test("buildSubagentArgs: agentDir optionnel → --agent-dir après --model, avant le `--` final", () => {
+  const a = buildSubagentArgs("/tmp/x/p.md", STEP, "m1", "prov1", "/tmp/agentdir");
+  assert.deepEqual(a.slice(a.indexOf("--provider"), a.indexOf("--provider") + 2), ["--provider", "prov1"]);
+  assert.equal(a[a.indexOf("--model") + 1], "m1");
+  assert.ok(a.includes("--agent-dir") && a[a.indexOf("--agent-dir") + 1] === "/tmp/agentdir");
+  assert.ok(a.indexOf("--agent-dir") < a.lastIndexOf("--"));
+  const noDir = buildSubagentArgs("/tmp/x/p.md", STEP, "m1", "prov1");
+  assert.ok(!noDir.includes("--agent-dir"));
+});
+
+test("vecteur 11: provider inconnu → fail fast ok:false, AUCUN spawn (mode subagent)", async () => {
+  const h = createBuilder({
+    mode: () => "subagent", // niveau 2, mais le fail fast coupe avant tout spawn
+    sessionIndex: () => 1,
+    builderProvider: () => undefined,
+    builderAuth: async () => undefined,
+  });
+  const r = await h.run(STEP);
+  assert.equal(r.ok, false);
+  assert.equal(r.level, 2);
+  assert.match(r.summary, /fail fast: session provider unknown/);
+  assert.match(r.stderr ?? "", /builderProvider\(\) returned undefined/);
+  h.cleanup();
+});
+
+test("vecteur 11: provider sans credentials → fail fast avec provider+source, aucun spawn", async () => {
+  const h = createBuilder({
+    mode: () => "subagent",
+    sessionIndex: () => 1,
+    builderProvider: () => "mistral",
+    builderAuth: async () => ({ provider: "mistral", configured: false, source: "none" }),
+  });
+  const r = await h.run(STEP);
+  assert.equal(r.ok, false);
+  assert.match(r.summary, /no credentials for provider "mistral" \(source: none\)/);
+  assert.match(r.stderr ?? "", /provider=mistral source=none configured=false/);
+  h.cleanup();
+});
+
+test("vecteur 11: builderAuth qui throw → safeAuth dégrade en undefined, pas de crash", async () => {
+  // Niveau 3 inline: le check auth n'a même pas lieu (pas de spawn).
+  let called = 0;
+  const h = createBuilder({
+    mode: () => "inline",
+    sessionIndex: () => 1,
+    builderProvider: () => undefined,
+    builderAuth: async () => {
+      called++;
+      throw new Error("boom");
+    },
+  });
+  const r = await h.run(STEP);
+  assert.equal(r.ok, true);
+  assert.equal(r.level, 3);
+  assert.equal(called, 0); // inline = aucun check auth, aucun spawn
+  h.cleanup();
+});
+
+// ---------------------------------------------------------------------------
 // NDJSON (vecteur 9) + divers
 // ---------------------------------------------------------------------------
 

@@ -45,7 +45,7 @@ Démarre le serveur si besoin, affiche l'URL et l'ouvre dans le navigateur par d
 Persiste `dashboard.autoOpen` dans `config.json` (même pattern que gate/mode/builder), notifié dans le chat. Auto-open au lancement : 1×/session, seulement si `autoOpen` est true + mode TUI + UI dispo + aucun onglet viewer actif (poll < 10 s).
 
 ## `/compagnon builder auto|hc|subagent`
-Force l'adaptateur du builder (défaut : **auto** = hc si dispo, sinon subagent). Voir `07-BUILDER.md`.
+Force l'adaptateur du builder pour la session (défaut : **auto** = hc si dispo, sinon subagent) et persiste dans la config globale. Précédence : cette commande (session) > ligne `Builder:` du `profile.md` du projet > `config.json` global. Voir `07-BUILDER.md`.
 
 ## `/comp …` (alias de `/compagnon`)
 

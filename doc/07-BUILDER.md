@@ -21,6 +21,21 @@ hc run --bg --name compagnon-builder-<N> \
       d'autre. Lance les tests. Termine par un résumé (fichiers, décisions,
       tests/résultats)."
 ```
+
+### Héritage du provider et des credentials (vecteur 11)
+
+- Le provider/modèle hérités sont ceux du modèle **vivant** de la session teacher :
+  `session_start` initialise, puis **chaque `model_select`** (`/model`, Ctrl+P, `pi.setModel()`)
+  met à jour. Un modèle changé en cours de session n'est jamais périmé côté builder.
+- **Fail fast avant tout spawn** (niveaux 1/2) : si le provider de session est inconnu, ou si
+  `ctx.modelRegistry.getProviderAuthStatus(provider).configured === false`, le builder n'est
+  **pas** lancé (le défaut de l'agent dir — ex. mistral sans clé — ne doit jamais être utilisé)
+  et l'étape redevient pending immédiatement avec l'erreur explicite.
+- Si la clé vient de l'**environnement** (source `environment`/`runtime`, donc pas sur disque),
+  elle est écrite dans un **agent-dir jetable** (`auth.json` 0600 + symlinks vers le vrai agent
+  dir) passé au child via `--agent-dir` — jamais en argv ni en label. Le terminal hc, dont
+  l'env est celui du core hc et non du teacher, s'authentifie ainsi quand même. Source
+  `stored` : rien à passer, `auth.json` partagé sur disque suffit.
 - `-ne` : le builder ne charge JAMAIS l'extension (le gate ne peut pas le bloquer, pas de
   récursion) ; provider+ modèle hérités de la session du teacher (pas le défaut de
   l'agent dir). Lecture du résultat par l'extension : `hc wait` + `hc get --json` +
@@ -51,8 +66,17 @@ spawn(piBinaire, [
 - `compagnon-builder.md` (embarqué) : « Tu es le builder de pi-compagnon. Implémente l'étape fournie, dans le repo fourni, **uniquement** cette étape. Lance les tests si possible. Termine par : fichiers modifiés, décisions prises, tests + résultats. N'engage aucune conversation pédagogique. »
 
 ## Niveau 3 — agent principal inline
-
 L'agent principal écrit lui-même (déjà le comportement dial 1 sans builder). Utilisé seulement si aucun spawn possible.
+
+## Externe — orchestrateur déclaratif (`Builder: external <nom>` dans le profil projet)
+
+Une ligne `Builder: external <nom>` (ex. `Builder: external t3code`) dans `.compagnon/profile.md` du projet déclare que les étapes approuvées sont implémentées par un **sous-agent orchestré par un outil externe** (T3 Code `delegate_task`, Paceo, …), pas par le builder interne :
+
+- **Précédence** : `/compagnon builder …` (session) > ligne `Builder:` du profil projet > `config.json` global > `auto`.
+- **Comportement** : `external` équivaut à `inline` côté extension → une approbation **grant** le budget d'écriture à l'agent principal (au lieu de `delegate` au builder interne hc/subagent, désactivé pour ce projet).
+- **Injection** : au restore (`session_start`, re-injection après compaction), le message ajoute l'instruction « déléguer chaque étape approuvée à un sub-agent orchestré par `<nom>`, en passant le prompt builder embarqué VERBATIM » + le prompt `compagnon-builder` embarqué. Si aucun outil d'orchestration n'est dispo dans la session, le LLM doit le dire et implémenter inline.
+- **Limite** : l'extension ne peut pas appeler l'orchestrateur elle-même — c'est déclaratif ; c'est le LLM principal qui passe le prompt au sub-agent via ses propres outils.
+- Valeur invalide ou fichier illisible → ignorée (fail-open, config globale).
 
 ## Pendant le build
 
@@ -64,6 +88,8 @@ L'agent principal écrit lui-même (déjà le comportement dial 1 sans builder).
 
 | Cas | Comportement |
 |---|---|
-| Builder échoue / exit ≠ 0 | Erreur préservée (stderr), l'étape redevient en attente, checkpoint re-présenté |
+| Builder échoue / exit ≠ 0 | Erreur préservée (stderr, **avec la sortie du terminal lue avant le kill**), l'étape redevient en attente, checkpoint re-présenté |
 | hc kill de l'utilisateur | Idem : rien de validé, diff non présenté |
 | Deux étapes successives | Un builder à la fois ; séquentiel ; jamais deux builders sur le même repo en // |
+| Provider de session inconnu ou sans credentials (vecteur 11) | **Fail fast** : aucun spawn, ok:false immédiat avec provider+source — jamais de fallback sur le provider par défaut de l'agent dir (bug observé : builder sur mistral sans clé, hang de 15 min) |
+| Timeout 15 min (niveau 1) | `hc read` avant `hc kill` : la sortie du terminal (ex. « No API key found ») est incluse dans le rapport d'échec |

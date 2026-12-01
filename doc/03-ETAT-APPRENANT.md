@@ -26,7 +26,7 @@ nomme le chemin du profil global avec l'instruction de le lire en premier. Le
 reset projet ne touche jamais `learner.md`.
 
 ## `.compagnon/profile.md`
-Snapshot compact du projet : `Learning mode: active|paused`, `Onboarding: complete|incomplete (+ Remaining list)`, situation, ce qu'on construit, familiarité codebase, stack, scope d'apprentissage, `Domain`, objectif projet optionnel, overrides de préférences optionnels (cadence, style de questions, qui code — sinon celles du global s'appliquent). L'expérience, l'objectif global et les préférences par défaut vivent dans `~/.compagnon/pi/learner.md`. Mise à jour en place (pas d'empilement d'historique).
+Snapshot compact du projet : `Learning mode: active|paused`, `Onboarding: complete|incomplete (+ Remaining list)`, situation, ce qu'on construit, familiarité codebase, stack, scope d'apprentissage, `Domain`, objectif projet optionnel, overrides de préférences optionnels (cadence, style de questions, qui code — sinon celles du global s'appliquent), et une ligne optionnelle `Builder: auto|hc|subagent|external <orchestrateur>` : préférence **par projet** de l'exécuteur des étapes approuvées (voir doc/07 §externe). La première ligne `Builder:` gagne ; valeur invalide → ignorée (config globale). L'expérience, l'objectif global et les préférences par défaut vivent dans `~/.compagnon/pi/learner.md`. Mise à jour en place (pas d'empilement d'historique).
 
 ## `.compagnon/progress.md`
 Journal des événements d'apprentissage : concepts expliqués, décisions (proposé/confirmé/implémenté + date), **section Pending** (décisions en attente — écrite dès qu'on pose le checkpoint), questions ratées/réparées, leçons terminées. Format daté `YYYY-MM-DD · status · decision`.

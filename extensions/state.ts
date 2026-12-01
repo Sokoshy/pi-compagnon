@@ -167,6 +167,48 @@ export function profileIsActive(profilePath: string): boolean {
   }
 }
 
+/** `Builder: auto|hc|subagent|external <name>` line in the project profile. */
+const BUILDER_LINE = /^Builder:\s*(\S+)(?:\s+(.+?))?\s*$/i;
+
+/** Per-project builder override read from `.compagnon/profile.md`. */
+export type ProjectBuilderMode = "auto" | "hc" | "subagent" | "external";
+export interface ProjectBuilder {
+  mode: ProjectBuilderMode;
+  /** Orchestrator name after `external` (free text, e.g. "t3code"); may be empty. */
+  external?: string;
+}
+
+/**
+ * Read the per-project builder override from `profile.md` (doc/03, doc/07):
+ * the FIRST `Builder:` line wins; `auto|hc|subagent` select the internal
+ * adapters, `external <name>` delegates approved steps to a sub-agent
+ * orchestrated by an external tool (T3 Code delegate_task, …). Any other
+ * value, a missing file, a symlink or an unreadable file → `null` (fail-open:
+ * the global config applies). Same guards as `profileIsActive`.
+ */
+export function readProjectBuilder(profilePath: string): ProjectBuilder | null {
+  try {
+    const lst = fs.lstatSync(profilePath);
+    if (lst.isSymbolicLink()) return null;
+    const stat = fs.statSync(profilePath);
+    if (!stat.isFile() || stat.size > 1024 * 1024) return null;
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(profilePath));
+    for (const line of splitLines(text)) {
+      const m = BUILDER_LINE.exec(line);
+      if (!m) continue;
+      const mode = m[1].toLowerCase();
+      if (mode === "auto" || mode === "hc" || mode === "subagent") return { mode };
+      if (mode === "external") {
+        const name = (m[2] ?? "").trim();
+        return name ? { mode: "external", external: name } : { mode: "external" };
+      }
+      return null; // unknown value → fail-open, global config applies
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 /**
  * Where to create fresh state: `.compagnon/` at the Git root, or in `cwd`
  * without Git (doc/03, SKILL.md §Locate state).

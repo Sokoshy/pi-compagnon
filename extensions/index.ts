@@ -16,15 +16,17 @@
 
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import {
 	discoverStateDir,
 	profileIsActive,
 	hasPendingDecision,
+	readProjectBuilder,
+	type ProjectBuilder,
 } from "./state.ts";
 import { buildRestoreMessage, RESTORE_CUSTOM_TYPE, readShakyConcepts } from "./restore.ts";
-import { loadConfig, saveConfig, type CompagnonConfig } from "./config.ts";
+import { loadConfig, saveConfig, type CompagnonConfig, type CompagnonBuilder } from "./config.ts";
 import { isValidLevel, levelSpec, shapeCheckAddedText, syncLevelMode } from "./dial.ts";
 import { snapshot as resetSnapshot, reset as resetNotes } from "./reset.ts";
 import fs from "node:fs";
@@ -46,7 +48,7 @@ import { Type } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { registerWidget, type WidgetSnapshot } from "./widget.ts";
 import { collectMutations, flushCapture, captureNote } from "./capture.ts";
-import { createBuilder } from "./builder.ts";
+import { createBuilder, LB_BUILDER_PROMPT, type BuilderMode } from "./builder.ts";
 import { appendBuildLog, setLearningModeLine } from "./notes.ts";
 import { createDashboard, openBrowser, resolveBrowserOpen, parseDashboardCommand } from "./server.ts";
 
@@ -114,13 +116,52 @@ export default function (pi: ExtensionAPI): void {
 	// approved step runs; herdr labels are display-only and optional.
 	let sessionCwd = "";
 	let builderCounter = 0;
-	// The builder inherits the teacher's provider+model, never the agent dir default.
+	// The builder inherits the teacher's LIVE provider+model, never the agent dir
+	// default. BUGFIX: sessionModel is refreshed on EVERY model_select (/model,
+	// Ctrl+P, pi.setModel) — reading it only at session_start left a stale
+	// provider, so the builder spawned on the agent-dir default (no API key)
+	// and hung until the 15-min timeout.
 	let sessionModel: { provider?: string; id?: string } = {};
+	let sessionCtx: ExtensionContext | undefined;
+	// Per-project builder override (`Builder:` line in .compagnon/profile.md,
+	// doc/07) + session override from /compagnon builder. Precedence:
+	// session command > project profile > global config.json. `external` maps
+	// to "inline" so approvals GRANT the write budget to the main agent (it
+	// orchestrates the external sub-agent itself) instead of delegating to the
+	// internal hc/subagent builder.
+	let projectBuilder: ProjectBuilder | null = null;
+	let builderSessionOverride: CompagnonBuilder | undefined;
+	const effectiveBuilderMode = (): BuilderMode => {
+		if (builderSessionOverride) return builderSessionOverride;
+		if (projectBuilder) return projectBuilder.mode === "external" ? "inline" : projectBuilder.mode;
+		return config.builder;
+	};
 	const builder = createBuilder({
-		mode: () => config.builder,
+		mode: () => effectiveBuilderMode(),
 		sessionIndex: () => ++builderCounter,
 		builderModel: () => sessionModel.id,
 		builderProvider: () => sessionModel.provider,
+		/**
+		 * Vector 11 (builder.ts): auth snapshot of the session provider, resolved
+		 * live through the model registry — fail fast when the builder could not
+		 * authenticate, and hand a non-disk (env/runtime) API key to the child
+		 * via a throwaway --agent-dir.
+		 */
+		builderAuth: async () => {
+			const provider = sessionModel.provider;
+			if (!provider) return undefined;
+			const reg = sessionCtx?.modelRegistry;
+			// Cannot verify (no ctx) → never block on a guess.
+			if (!reg) return { provider, configured: true };
+			try {
+				const status = reg.getProviderAuthStatus(provider);
+				const offDisk = status.configured && (status.source === "environment" || status.source === "runtime");
+				const apiKey = offDisk ? await reg.getApiKeyForProvider(provider) : undefined;
+				return { provider, configured: status.configured, source: status.source, apiKey };
+			} catch {
+				return { provider, configured: true };
+			}
+		},
 	});
 
 	// Status entries (doc/10 §Phase 2: appendEntry + renderer) — TUI transcript.
@@ -573,9 +614,20 @@ export default function (pi: ExtensionAPI): void {
 			if (!stateDir) return;
 			const profile = path.join(stateDir.dir, "profile.md");
 			if (!profileIsActive(profile)) return;
+			// Per-project builder override → the restore tells the LLM that
+			// approved steps go to an EXTERNAL orchestrated sub-agent (doc/07),
+			// with the embedded builder prompt to pass verbatim.
+			const external =
+				projectBuilder?.mode === "external"
+					? `\n\nProject builder override (profile.md): external${projectBuilder.external ? ` (${projectBuilder.external})` : ""}.\n` +
+						"Approved implementation steps are NOT implemented by the internal hc/subagent builder (disabled for this project; approvals grant the write budget to YOU).\n" +
+						`Instead, delegate each approved step to a sub-agent orchestrated by ${projectBuilder.external ? `"${projectBuilder.external}"` : "the external orchestrator named in profile.md"} (e.g. T3 Code delegate_task, or any equivalent orchestration tool available in this session), passing the builder prompt below VERBATIM.\n` +
+						"If no such orchestrator tool is available in this session, say so explicitly and implement the step inline yourself.\n" +
+						`--- compagnon-builder prompt (pass verbatim to the sub-agent) ---\n${LB_BUILDER_PROMPT}\n--- end builder prompt ---`
+					: "";
 			pi.sendMessage({
 				customType: RESTORE_CUSTOM_TYPE,
-				content: buildRestoreMessage(stateDir.dir, SKILL_DIR, readShakyConcepts(DECK_DIR)),
+				content: buildRestoreMessage(stateDir.dir, SKILL_DIR, readShakyConcepts(DECK_DIR)) + external,
 				display: false,
 			});
 		} catch {
@@ -591,9 +643,18 @@ export default function (pi: ExtensionAPI): void {
 		} catch {
 			/* keep previous config */
 		}
+		// Per-project builder override, parsed BEFORE injectRestore so the
+		// restore message can carry the external-orchestrator instruction.
+		try {
+			const sd = discoverStateDir(ctx.cwd);
+			projectBuilder = sd ? readProjectBuilder(path.join(sd.dir, "profile.md")) : null;
+		} catch {
+			projectBuilder = null;
+		}
 		injectRestore(ctx);
 		sessionCwd = ctx.cwd;
 		try {
+			sessionCtx = ctx;
 			sessionModel = { provider: ctx.model?.provider, id: ctx.model?.id };
 		} catch {
 			sessionModel = {};
@@ -604,6 +665,18 @@ export default function (pi: ExtensionAPI): void {
 		// manually at any time.
 		if (config.mode !== "off") void maybeAutoOpen(ctx);
 		void refreshWidget(ctx);
+	});
+	// BUGFIX (builder hung 15 min on the default provider): keep the builder's
+	// inherited provider+model in sync with the LIVE session model. session_start
+	// alone is not enough — /model, Ctrl+P and pi.setModel() fire model_select.
+	pi.on("model_select", (event, ctx) => {
+		try {
+			sessionCtx = ctx;
+			const m = event.model ?? ctx.model;
+			sessionModel = { provider: m?.provider, id: m?.id };
+		} catch {
+			/* keep the previous model */
+		}
 	});
 
 	pi.on("session_before_compact", (event) => {
@@ -674,7 +747,7 @@ export default function (pi: ExtensionAPI): void {
 									? " · pending decision(s) in progress.md"
 									: "")
 							: "state: none (onboarding will run on /compagnon learn)",
-						`mode: ${config.mode} · level ${config.level} (${levelSpec(config.level).name}) · builder: ${config.builder}`,
+						`mode: ${config.mode} · level ${config.level} (${levelSpec(config.level).name}) · builder: ${effectiveBuilderMode()}${projectBuilder ? ` (profile: ${projectBuilder.mode}${projectBuilder.external ? ` ${projectBuilder.external}` : ""})` : ""}${builderSessionOverride ? " (session override)" : ""}`,
 						`dashboard: ${dashboard.url() ?? "not started"} · auto-open ${config.dashboard.autoOpen ? "on" : "off"}`,
 					];
 					ctx.ui.notify(lines.join("\n"), "info");
@@ -888,8 +961,8 @@ export default function (pi: ExtensionAPI): void {
 						return;
 					}
 					config.builder = value;
+					builderSessionOverride = value; // session-level, wins over the project profile
 					saveConfig(config);
-					appendStatus(`builder ${value}`);
 					ctx.ui.notify(
 						`Builder: ${value}. Approved steps will be implemented by ${value === "auto" ? "hc if available, otherwise a bundled subagent" : value === "hc" ? "an hc terminal (falls back to a subagent if hc is missing)" : "a bundled pi subagent"}.`,
 						"info",

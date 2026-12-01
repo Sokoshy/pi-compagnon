@@ -55,6 +55,15 @@
  *   9. stdout non-JSON                → NDJSON lines that fail JSON.parse are
  *      ignored without crashing (extractAssistantText).
  *  10. empty step.text                → ok:false before any spawn.
+ *  11. missing/stale session provider → FAIL FAST before any spawn (vector
+ *      11): the builder never falls back to the agent-dir default provider
+ *      (bug: a model switch mid-session left sessionModel stale → the builder
+ *      spawned on the default provider with no API key, then hung 15 min).
+ *      When the provider's key is NOT on disk (source environment/runtime),
+ *      the resolved key is written to a throwaway --agent-dir (auth.json 0600,
+ *      symlinks to the real agent dir) so the hc terminal — whose env is the
+ *      hc core's, not the teacher's — still authenticates. The key never
+ *      appears in argv.
  *
  * Tests: `node --test tests/builder.test.ts` (pure helpers + inline level +
  * the double-run guard; no real spawn in tests).
@@ -97,6 +106,27 @@ export interface BuilderHandle {
   activeLevel(): 1 | 2 | 3;
 }
 
+/**
+ * Auth snapshot of the SESSION provider, resolved by the main agent (index.ts
+ * via `ctx.modelRegistry`). Vector 11: the builder fails fast when the
+ * provider is unknown or has no credentials, instead of spawning on the
+ * agent-dir default provider and hanging until the 15-min timeout.
+ */
+export interface BuilderAuth {
+  /** Session provider id (must match the `builderProvider` callback). */
+  provider: string;
+  /** False when no API key/OAuth could be resolved → fail fast. */
+  configured: boolean;
+  /** AuthStatus["source"]: "stored" | "environment" | "runtime" | … */
+  source?: string;
+  /**
+   * Resolved API key — set ONLY when the source is NOT on disk
+   * ("environment"/"runtime"), i.e. when a spawned child (esp. the hc
+   * terminal, whose env is the hc core's) could not resolve it alone.
+   * Never put this in argv: it goes into a throwaway --agent-dir auth.json.
+   */
+  apiKey?: string;
+}
 /** Global builder timeout (doc/07 §Cleanup — 15 min hard-coded is fine). */
 export const BUILDER_TIMEOUT_MS = 15 * 60 * 1000;
 /** SIGTERM → SIGKILL grace (pi subagent example pattern). */
@@ -189,6 +219,7 @@ export function buildHcRunArgs(
   labels: { space?: string; tab?: string } = {},
   model?: string,
   provider?: string,
+  agentDir?: string, // vector 11: throwaway agent dir carrying the resolved key
 ) {
   const args = ["run", "--bg", "--name", name, "--cwd", step.repo];
   if (labels.space) args.push("--label", `herdr.space=${labels.space}`);
@@ -196,6 +227,7 @@ export function buildHcRunArgs(
   args.push("--", "pi", "-ne"); // -ne: the builder never inherits the learning gate
   if (provider) args.push("--provider", provider); // inherit the session's provider,
   if (model) args.push("--model", model); // never the agent dir's default model
+  if (agentDir) args.push("--agent-dir", agentDir); // key on env only → child agent dir
   args.push("--"); // audit release F4: a step starting with "-" is a prompt, not a flag
   args.push(hcTaskPrompt(step)); // step.text is ONE argv element, never shell-evaluated
   return args;
@@ -207,6 +239,7 @@ export function buildSubagentArgs(
   step: BuilderStep,
   model?: string,
   provider?: string,
+  agentDir?: string, // vector 11: throwaway agent dir carrying the resolved key
 ): string[] {
   const args = [
     "--mode",
@@ -221,6 +254,7 @@ export function buildSubagentArgs(
     "read,write,edit,bash,grep,find,codemode",
   ];
   if (model) args.push("--model", model);
+  if (agentDir) args.push("--agent-dir", agentDir); // key on env only → child agent dir
   args.push("--"); // audit release F4: a step starting with "-" is a prompt, not a flag
   args.push(`Task: ${step.text}`);
   return args;
@@ -364,6 +398,14 @@ export function createBuilder(opts: {
   builderModel?: () => string | undefined;
   /** Session provider id, so the builder inherits the teacher's provider. */
   builderProvider?: () => string | undefined;
+  /**
+   * Vector 11 — auth snapshot of the session provider, resolved by the main
+   * agent. Levels 1/2 FAIL FAST (no spawn) when the provider is unknown or
+   * `configured === false`; when the key is not on disk (source
+   * "environment"/"runtime") the resolved `apiKey` is handed to the child via
+   * a throwaway --agent-dir (never argv).
+ */
+  builderAuth?: () => Promise<BuilderAuth | undefined>;
 }): BuilderHandle {
   let hcOk: boolean | null = null; // lazy detection cache
   let lastLevel: 1 | 2 | 3 | null = null;
@@ -433,7 +475,63 @@ export function createBuilder(opts: {
       return undefined;
     }
   };
+  const safeAuth = async (): Promise<BuilderAuth | undefined> => {
+    try {
+      return await opts.builderAuth?.();
+    } catch {
+      return undefined;
+    }
+  };
 
+  /** mkdtemp + embedded builder prompt (0600), shared by levels 1 and 2. */
+  const ensureTmpDir = (): string | null => {
+    if (tmpDir) return tmpDir;
+    try {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-builder-"));
+      fs.writeFileSync(path.join(tmpDir, "compagnon-builder.md"), LB_BUILDER_PROMPT, { encoding: "utf8", mode: 0o600 });
+      return tmpDir;
+    } catch {
+      tmpDir = null;
+      return null;
+    }
+  };
+
+  /**
+   * Vector 11 — credential inheritance. When the session provider's key is
+   * NOT stored on disk (source "environment"/"runtime"), a spawned builder —
+   * above all the hc terminal, whose environment is the hc CORE's, not the
+   * teacher's — cannot resolve it alone. Write the resolved key into a
+   * throwaway agent dir (every entry of the real agent dir symlinked, plus an
+   * auth.json 0600 holding only this provider's key) and hand its path to the
+   * child as `--agent-dir`. The key never appears in argv or in a label.
+   * Returns null on any failure → the child falls back to its own resolution
+   * (stored auth is on disk and shared, so it still works).
+ */
+  const prepareChildAgentDir = (provider: string, apiKey: string): string | null => {
+    const base = ensureTmpDir();
+    if (!base) return null;
+    try {
+      const realDir = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
+      const agentDir = path.join(base, "agent");
+      fs.mkdirSync(agentDir, { recursive: true });
+      for (const entry of fs.readdirSync(realDir)) {
+        if (entry === "auth.json") continue;
+        try {
+          fs.symlinkSync(path.join(realDir, entry), path.join(agentDir, entry));
+        } catch {
+          /* already linked */
+        }
+      }
+      fs.writeFileSync(
+        path.join(agentDir, "auth.json"),
+        JSON.stringify({ [provider]: { type: "api_key", key: apiKey } }),
+        { encoding: "utf8", mode: 0o600 },
+      );
+      return agentDir;
+    } catch {
+      return null;
+    }
+  };
   /** SIGTERM then SIGKILL after the grace delay (vector 5). */
   const killActiveChild = (): void => {
     const child = activeChild;
@@ -493,11 +591,11 @@ export function createBuilder(opts: {
    * Level 1 — hc terminal. Returns null when the hc CLI itself is unusable
    * (spawn error / command missing) so the caller can fall back to level 2.
    */
-  const runHc = async (step: BuilderStep): Promise<BuilderResult | null> => {
+  const runHc = async (step: BuilderStep, agentDir?: string | null): Promise<BuilderResult | null> => {
     const level = 1 as const;
     const name = nextName();
     hcTerminal = name;
-    const launch = await runCmd("hc", buildHcRunArgs(name, step, safeLabels(), safeModel(), safeProvider()), { timeoutMs: HC_CMD_TIMEOUT_MS });
+    const launch = await runCmd("hc", buildHcRunArgs(name, step, safeLabels(), safeModel(), safeProvider(), agentDir ?? undefined), { timeoutMs: HC_CMD_TIMEOUT_MS });
     if (launch.error || launch.code !== 0) {
       // Audit V2: never leave the name in cleanup state on a failed launch —
       // a later cleanup() would kill+rm ANOTHER session's same-named terminal.
@@ -510,14 +608,20 @@ export function createBuilder(opts: {
     for (;;) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        // Vector 4: timeout → kill + ok:false « step re-pending ».
+        // Vector 4: timeout → kill + ok:false « step re-pending ». The terminal
+        // output is read BEFORE the kill and included in stderr (bug report:
+        // a builder that dies at turn 0, e.g. "No API key found", otherwise
+        // leaves no trace and the failure is only visible after 15 min).
+        const tr = await runCmd("hc", ["read", name, "--json", "--lines", String(HC_READ_LINES)], { timeoutMs: HC_CMD_TIMEOUT_MS });
+        const tj = tr.stdout ? tryParseJson(tr.stdout) : null;
+        const tout: string = tj && typeof tj.text === "string" ? tj.text : tr.stdout;
         hcKillRm(name);
         hcTerminal = null;
         return {
           ok: false,
           level,
           summary: "timeout: step re-pending",
-          stderr: `hc builder ${name} killed after ${BUILDER_TIMEOUT_MS} ms`,
+          stderr: `hc builder ${name} killed after ${BUILDER_TIMEOUT_MS} ms\n--- terminal output (data) ---\n${tailText(tout, STDERR_TAIL_CHARS) || "(no output)"}`,
           changedFiles: [],
           terminal: name,
         };
@@ -592,25 +696,21 @@ export function createBuilder(opts: {
    * Level 2 — bundled pi subagent (NDJSON). `spawnFailed` tells the caller
    * the pi binary itself could not be spawned (auto → level 3 inline).
    */
-  const runSubagent = async (step: BuilderStep): Promise<BuilderResult & { spawnFailed?: boolean }> => {
+  const runSubagent = async (step: BuilderStep, agentDir?: string | null): Promise<BuilderResult & { spawnFailed?: boolean }> => {
     const level = 2 as const;
-    try {
-      if (!tmpDir) {
-        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-builder-"));
-        fs.writeFileSync(path.join(tmpDir, "compagnon-builder.md"), LB_BUILDER_PROMPT, { encoding: "utf8", mode: 0o600 });
-      }
-    } catch (error) {
+    const base = ensureTmpDir();
+    if (!base) {
       return {
         ok: false,
         spawnFailed: true,
         level,
         summary: "cannot create tmp prompt dir",
-        stderr: error instanceof Error ? error.message : String(error),
+        stderr: "mkdtemp or prompt write failed",
         changedFiles: [],
       };
     }
-    const promptPath = path.join(tmpDir, "compagnon-builder.md");
-    const invocation = getPiInvocation(buildSubagentArgs(promptPath, step, safeModel(), safeProvider()));
+    const promptPath = path.join(base, "compagnon-builder.md");
+    const invocation = getPiInvocation(buildSubagentArgs(promptPath, step, safeModel(), safeProvider(), agentDir ?? undefined));
 
     return await new Promise((resolve) => {
       let proc: ChildProcess;
@@ -745,12 +845,42 @@ export function createBuilder(opts: {
         return { ok: false, level, summary: "step.text is empty", changedFiles: [] }; // vector 10
       }
       if (level === 3) return runInline();
+      // Vector 11 — FAIL FAST before any spawn (levels 1/2 only): a builder
+      // launched without a resolvable provider/credentials would start on the
+      // agent-dir DEFAULT provider, print "No API key found" and idle until
+      // the 15-min timeout (observed bug). Never spawn in that case.
+      const provider = safeProvider();
+      const auth = await safeAuth();
+      if (!provider) {
+        return {
+          ok: false,
+          level,
+          summary: "fail fast: session provider unknown — builder not started; select a model with /model first, then re-approve the step",
+          stderr: "builderProvider() returned undefined (no session model tracked)",
+          changedFiles: [],
+        };
+      }
+      if (auth && auth.provider === provider && !auth.configured) {
+        return {
+          ok: false,
+          level,
+          summary: `fail fast: no credentials for provider "${provider}" (source: ${auth.source ?? "none"}) — builder not started; run /login or export the provider's API key, then re-approve the step`,
+          stderr: `provider=${provider} source=${auth.source ?? "none"} configured=false`,
+          changedFiles: [],
+        };
+      }
+      // Credential inheritance: key not on disk (env/runtime) → throwaway
+      // --agent-dir so the child (esp. the hc terminal) authenticates anyway.
+      const agentDir =
+        auth?.apiKey && (auth.source === "environment" || auth.source === "runtime") && auth.provider === provider
+          ? prepareChildAgentDir(provider, auth.apiKey)
+          : null;
       if (level === 1) {
-        const r = await runHc(step);
+        const r = await runHc(step, agentDir);
         if (r) return r;
         // hc CLI unusable mid-run → fallback niveau 2 (any hc command missing).
       }
-      const r2 = await runSubagent(step);
+      const r2 = await runSubagent(step, agentDir);
       if (r2.spawnFailed && mode() === "auto") return runInline(); // no spawn possible + auto → level 3
       const { spawnFailed: _ignored, ...result } = r2;
       return result;

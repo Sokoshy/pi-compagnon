@@ -25,6 +25,7 @@ import {
   gitRoot,
   hasPendingDecision,
   profileIsActive,
+  readProjectBuilder,
 } from "../extensions/state.ts";
 import { RESTORE_CUSTOM_TYPE, buildRestoreMessage } from "../extensions/restore.ts";
 import {
@@ -656,4 +657,43 @@ test("config: legacy ~/.compagnon migrates once into ~/.compagnon/pi", (t) => {
   fs.rmSync(path.join(host, "config.json"));
   assert.deepEqual(loadConfig(), defaultConfig(), "no second migration");
   assert.ok(fs.existsSync(path.join(legacy, "config.json")), "legacy still there");
+});
+
+// ---------------------------------------------------------------------------
+// readProjectBuilder — per-project `Builder:` line in .compagnon/profile.md
+// ---------------------------------------------------------------------------
+
+test("readProjectBuilder: auto|hc|subagent, première ligne `Builder:` gagnante", (t) => {
+  const { project } = projectFixture(t);
+  const dir = writeState(project);
+  const profile = path.join(dir, "profile.md");
+  assert.equal(readProjectBuilder(profile), null); // pas de ligne Builder:
+  fs.appendFileSync(profile, "Builder: hc\n");
+  assert.deepEqual(readProjectBuilder(profile), { mode: "hc" });
+  fs.appendFileSync(profile, "Builder: external t3code\n"); // ignorée : la 1re gagne
+  assert.deepEqual(readProjectBuilder(profile), { mode: "hc" });
+  fs.writeFileSync(profile, "# p\nBuilder: SUBAGENT\n");
+  assert.deepEqual(readProjectBuilder(profile), { mode: "subagent" }); // casse insensible
+});
+
+test("readProjectBuilder: external avec/sans nom d'orchestrateur", (t) => {
+  const { project } = projectFixture(t);
+  const dir = writeState(project);
+  const profile = path.join(dir, "profile.md");
+  fs.appendFileSync(profile, "builder: EXTERNAL T3 Code delegate_task\n");
+  assert.deepEqual(readProjectBuilder(profile), { mode: "external", external: "T3 Code delegate_task" });
+  fs.writeFileSync(profile, "# p\nBuilder: external\n");
+  assert.deepEqual(readProjectBuilder(profile), { mode: "external" });
+});
+
+test("readProjectBuilder: valeur invalide, fichier absent, symlink → null (fail-open)", (t) => {
+  const { project } = projectFixture(t);
+  const dir = writeState(project);
+  const profile = path.join(dir, "profile.md");
+  fs.appendFileSync(profile, "Builder: banana\n");
+  assert.equal(readProjectBuilder(profile), null);
+  assert.equal(readProjectBuilder(path.join(dir, "missing.md")), null);
+  const link = path.join(dir, "link.md");
+  fs.symlinkSync(profile, link);
+  assert.equal(readProjectBuilder(link), null);
 });
