@@ -47,7 +47,9 @@ Persiste `dashboard.autoOpen` dans `config.json` (même pattern que gate/mode/bu
 ## `/compagnon builder auto|hc|subagent`
 Force l'adaptateur du builder (défaut : **auto** = hc si dispo, sinon subagent). Voir `07-BUILDER.md`.
 
-## `/skill:compagnon`
+## `/comp …` (alias de `/compagnon`)
+
+Alias exact de `/compagnon` : même handler, mêmes sous-commandes, enregistré sous un second nom (`pi.registerCommand("comp", …)` dans `extensions/index.ts`). Les deux noms sont listés par `get_commands` en RPC. Pourquoi : T3 Code masque du menu `/` toute commande d'extension **homonyme d'un skill** (`/compagnon` y est masqué par `/skill:compagnon`) ; `/comp` n'a pas de skill homonyme et reste visible. Voir `08-PORTABILITE.md`.
 Invocation directe du skill (sans l'extension) — même effet que `/compagnon learn` en mode comportemental (checkpoints en chat). Utile pour tester le skill isolément (phase 0).
 
 ## En chat (sans commande)

@@ -633,7 +633,7 @@ export default function (pi: ExtensionAPI): void {
 		"builder auto", "builder hc", "builder subagent",
 	];
 
-	pi.registerCommand("compagnon", {
+	const compagnonCommand = {
 		description: "pi-compagnon: learning mode while the AI writes the code",
 		getArgumentCompletions: (prefix: string) => {
 			const hits = SUBCOMMANDS.filter((s) => s.startsWith(prefix));
@@ -909,7 +909,16 @@ export default function (pi: ExtensionAPI): void {
 				}
 			}
 		},
-	});
+};
+pi.registerCommand("compagnon", compagnonCommand);
+// Short alias: T3 Code hides /compagnon from its slash menu because the
+// /skill:compagnon skill has the same name (client-side dedup by name); /comp
+// has no homonymous skill and stays visible there (doc/08). Same handler,
+// same subcommands — one source of truth.
+pi.registerCommand("comp", {
+	...compagnonCommand,
+	description: "alias de /compagnon (visible dans T3 Code, où /compagnon est masqué par /skill:compagnon)",
+});
 }
 
 // The profile's `Learning mode:` write lives in ./notes.ts

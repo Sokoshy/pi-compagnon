@@ -32,7 +32,7 @@
 1. **Guarder l'UI** : `ctx.mode === "tui"` pour `setWidget`/composants custom ; `ctx.hasUI` pour les dialogs ; fallback texte **toujours** implémenté.
 2. **Jamais de blocage sans UI** : timeout sur chaque dialog ; `compagnon_question` retourne l'instruction de fallback (question en texte, fin de tour, attente).
 3. **Jamais parser l'écran ou stderr** de pi (l'écran n'est pas une API) : utiliser les events JSON (`get_entries`, `agent_settled`, tool events). « Do not parse stderr as protocol data. »
-4. **Pas de commandes TUI built-in** (`/settings`, `/hotkeys`) : elles ne s'exécutent pas via `prompt` en RPC — uniquement nos commandes enregistrées et `/skill:compagnon`.
+4. **Pas de commandes TUI built-in** (`/settings`, `/hotkeys`) : elles ne s'exécutent pas via `prompt` en RPC — uniquement nos commandes enregistrées et `/skill:compagnon`. Note client : T3 Code déduplique par nom et masque une commande d'extension homonyme d'un skill → d'où l'alias `/comp` (doc/04). Paseo affiche les deux telles quelles.
 5. **Chargement identique** : packages pi chargés pareil en TUI/print/json/rpc ; seule l'UI se dégrade. Les commandes d'extension sont listées par `get_commands`.
 6. **herdr-app/hc = affichage/confort uniquement** : labels `herdr.*` jamais requis ; hc détecté, jamais supposé ; sans eux → subagent/CLI, tout continue.
 7. **Dashboard = surface universelle** : loopback, zéro dépendance, marche dans tous les modes — la progression et les quiz ne dépendent jamais de l'orchestrateur.
