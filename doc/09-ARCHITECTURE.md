@@ -56,7 +56,7 @@ pi-compagnon/
 
 | Event | Usage |
 |---|---|
-| `session_start` (startup/reload/new/resume/fork) | Restore du contexte (message invisible, sans tour) |
+| `session_start` (startup/reload/new/resume/fork) | Restore du contexte (message invisible, sans tour) + démarrage du serveur dashboard si mode != off (+ auto-open navigateur 1×/session si autoOpen, TUI) |
 | `session_before_compact` | customInstructions : préserver les pending ; « compacting is not approval » |
 | `session_compact` | Ré-injection du message de restauration |
 | `before_agent_start` | Injection `takeUnreported()` (réponses dashboard du run précédent, missed → 1 phrase) |

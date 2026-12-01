@@ -21,7 +21,7 @@
 | Restore `session_start` | ✅ | ✅ | ✅ | ✅ |
 | Gate `tool_call` / dial / budget | ✅ | ✅ | ✅ | ✅ |
 | Capture proactive `turn_end` | ✅ | ✅ | ✅ | ✅ |
-| Dashboard web 127.0.0.1 | ✅ (auto-open) | ✅ (lien) | ✅ (lien) | ✅ (lien) |
+| Dashboard web 127.0.0.1 | ✅ (lien ; auto-open si `autoOpen` on) | ✅ (lien) | ✅ (lien) | ✅ (lien) |
 | `compagnon_question` (picker) | ✅ `ui.select`/custom | ◐ texte | ◐ texte | ✅ dialog JSON (l'UI externe affiche) |
 | Widget progrès/dues | ✅ `setWidget` | ➖ no-op | ➖ no-op | ◐ info via events/notify |
 | Builder hc | ✅ (+ pane si Herdr) | ✅ CLI | ✅ CLI | ✅ CLI |
@@ -37,10 +37,11 @@
 6. **herdr-app/hc = affichage/confort uniquement** : labels `herdr.*` jamais requis ; hc détecté, jamais supposé ; sans eux → subagent/CLI, tout continue.
 7. **Dashboard = surface universelle** : loopback, zéro dépendance, marche dans tous les modes — la progression et les quiz ne dépendent jamais de l'orchestrateur.
 8. Pas d'ACP, pas de pont à prévoir ; pas de préparation Rex (oublié).
+9. **Serveur dashboard auto seulement si mode != off** : à `session_start` le serveur démarre si le compagnon est actif ; `/compagnon dashboard` (URL seule) et `/compagnon dashboard open` (URL + navigateur) restent disponibles manuellement dans tous les modes.
 
 ## Tests de portabilité (avant toute release)
 
 1. `pi --mode rpc --no-session` + client minimal (pattern `examples/rpc-client.ts`) : `compagnon_question` dialog + fallback, gate deny/allow, `session_start` restore, dashboard servi, `/compagnon*` listées par `get_commands`.
-2. TUI : widget, picker options+descriptions, auto-open.
+2. TUI : widget, picker options+descriptions, `/compagnon dashboard open` ; auto-open navigateur seulement si `autoOpen` on.
 3. print/json : aucun crash, questions texte, capture et gate actifs.
 4. Un parcours orchestrateur réel (au moins un de T3/Paseo/PandaCode/MonoCode) avec le package installé user-level.

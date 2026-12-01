@@ -19,7 +19,8 @@ Do not switch to a subagent or require manual coding by default.
 In pi this skill is invoked as `/skill:compagnon`. The extension also provides
 the `/compagnon` commands (`learn`, `status`, `gate on|off`, and more as they
 ship: `pause`, `resume`, `level`, `ship`, `reset`, `mode`, `dashboard`,
-`builder`); `/compagnon learn` simply dispatches this skill. If the extension
+`dashboard open`, `dashboard auto-open on|off`, `builder`); `/compagnon learn`
+simply dispatches this skill. If the extension
 is not loaded, everything here still happens through this skill and chat.
 
 ## Tools
@@ -159,9 +160,13 @@ deletes notes.
 When the extension is loaded, learning state restores automatically at session
 start and after compaction, and an optional mechanical gate (off by default,
 `/compagnon gate on`) can block writes until an Implementation checkpoint is
-approved. A local progress dashboard (default `http://127.0.0.1:4747`, started by
-the extension) shows the live lesson, due flashcards, and quiz history; in
-interactive sessions it opens automatically once per session. Review cards can
+approved. A local progress dashboard (default `http://127.0.0.1:4747`) starts
+with the session when the companion is active (mode != `off`; otherwise
+`/compagnon dashboard` starts it manually) and shows the live lesson, due
+flashcards, and quiz history. Open it in the browser with
+`/compagnon dashboard open`, or set `dashboard.autoOpen` to true
+(`/compagnon dashboard auto-open on`) for a one-time browser auto-open per
+TUI session (default: off).
 also run in chat with the `compagnon-review` skill. When the extension is NOT
 loaded, the skill works alone in plain chat. There are no
 external dependencies: no Context7, no Python, no MCP server, no remote

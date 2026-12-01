@@ -83,7 +83,9 @@ Then the next card, one at a time: never two fronts, never a batch, never a
 - One line, the counts the dashboard would show:
   `Reviewed 6 · 2 again · 4 good · next due: react-effects in 4 days`.
 - The dashboard reminder: Review tab at `http://127.0.0.1:<port>`
-  (`/compagnon status` prints the live URL; the default port is 4747).
+  (`/compagnon status` prints the live URL, `/compagnon dashboard` shows it too,
+  and `/compagnon dashboard open` shows it and opens the browser; the default
+  port is 4747).
 - For a missed card, the one idea to remember, in one sentence.
 - Nothing else: no project plan, no new lesson, no cards created during a
   review. New cards come from lessons (`compagnon_items`).
@@ -103,3 +105,4 @@ Then the next card, one at a time: never two fronts, never a batch, never a
 - `bash` — the clock only (`date +%s%3N`), nothing else.
 - `compagnon_answer` — grade the answer (`card_id` + `grade`).
 - `/compagnon status` — live dashboard URL, mode and level (information only).
+- `/compagnon dashboard` / `/compagnon dashboard open` — dashboard URL, optionally opened in the browser.

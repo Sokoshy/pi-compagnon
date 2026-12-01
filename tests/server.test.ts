@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
-import { createDashboard } from "../extensions/server.ts";
+import { createDashboard, openBrowser, parseDashboardCommand, resolveBrowserOpen } from "../extensions/server.ts";
 
 const PAGE = "<!doctype html><title>lb</title>";
 
@@ -78,6 +78,89 @@ test("audit n°3 F4: un POST avorté (Content-Length, demi-corps, close) ne lais
 	// le serveur doit répondre normalement juste après
 	const after = await fetch(`http://127.0.0.1:${port}/api/health`);
 	assert.equal(after.status, 200, "le serveur survit à la requête avortée");
+	dash.stop();
+	fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------------------
+// resolveBrowserOpen — pure decision matrix (server start vs browser open).
+// ---------------------------------------------------------------------------
+
+const base = {
+	autoOpen: false,
+	mode: "tui",
+	hasUI: true,
+	alreadyOpened: false,
+	viewerActive: false,
+	explicit: false,
+};
+
+test("resolveBrowserOpen: auto at startup opens only when autoOpen on, TUI, once, no active viewer", () => {
+	// default config (autoOpen false) → never auto-open
+	assert.equal(resolveBrowserOpen({ ...base }), "url-only");
+	// autoOpen on + tui + ui + first time + no viewer → open
+	assert.equal(resolveBrowserOpen({ ...base, autoOpen: true }), "open");
+	// already opened this session → no second open
+	assert.equal(resolveBrowserOpen({ ...base, autoOpen: true, alreadyOpened: true }), "url-only");
+	// a viewer tab is already polling → no open
+	assert.equal(resolveBrowserOpen({ ...base, autoOpen: true, viewerActive: true }), "url-only");
+	// non-TUI mode (rpc/print/json) → auto never opens
+	assert.equal(resolveBrowserOpen({ ...base, autoOpen: true, mode: "rpc" }), "url-only");
+	// no UI → never
+	assert.equal(resolveBrowserOpen({ ...base, autoOpen: true, hasUI: false }), "url-only");
+});
+
+test("resolveBrowserOpen: explicit /compagnon dashboard open ignores autoOpen but needs a UI", () => {
+	// autoOpen off (new default) + explicit command + tui + ui → open
+	assert.equal(resolveBrowserOpen({ ...base, explicit: true }), "open");
+	// explicit works in rpc too when a UI exists
+	assert.equal(resolveBrowserOpen({ ...base, mode: "rpc", explicit: true }), "open");
+	// explicit does not bypass the missing-UI guard (print/json headless → URL only)
+	assert.equal(resolveBrowserOpen({ ...base, mode: "print", hasUI: false, explicit: true }), "url-only");
+	assert.equal(resolveBrowserOpen({ ...base, mode: "json", hasUI: false, explicit: true }), "url-only");
+});
+
+test("parseDashboardCommand: show / open / auto-open on|off / usage (extra args rejected)", () => {
+	assert.deepEqual(parseDashboardCommand([]), { kind: "show" });
+	assert.deepEqual(parseDashboardCommand(["open"]), { kind: "open" });
+	assert.deepEqual(parseDashboardCommand(["open", "extra"]), { kind: "usage" });
+	assert.deepEqual(parseDashboardCommand(["auto-open", "on"]), { kind: "auto-open", value: true });
+	assert.deepEqual(parseDashboardCommand(["auto-open", "off"]), { kind: "auto-open", value: false });
+	assert.deepEqual(parseDashboardCommand(["auto-open"]), { kind: "usage" });
+	assert.deepEqual(parseDashboardCommand(["auto-open", "on", "off"]), { kind: "usage" });
+	assert.deepEqual(parseDashboardCommand(["auto-open", "onn"]), { kind: "usage" });
+	assert.deepEqual(parseDashboardCommand(["foo"]), { kind: "usage" });
+});
+
+test("openBrowser refuses any non-loopback URL (win32 cmd.exe injection guard)", () => {
+	assert.equal(openBrowser("http://evil.example/"), false);
+	assert.equal(openBrowser("http://127.0.0.1:4747/; rm -rf /"), false);
+	assert.equal(openBrowser("http://localhost:4747/"), false);
+	assert.equal(openBrowser("file:///etc/passwd"), false);
+	assert.equal(openBrowser(""), false);
+});
+
+test("stop(): port closed, url() null, double stop idempotent", async () => {
+	const dir = tmpDeckDir();
+	const dash = createDashboard({ getDeckDir: () => dir, getPort: () => 4931, getPage: () => PAGE });
+	const url = await dash.start();
+	assert.ok(url, "server started");
+	assert.equal(dash.url(), url);
+	dash.stop();
+	dash.stop(); // idempotent: no throw
+	assert.equal(dash.url(), null);
+	await assert.rejects(fetch("http://127.0.0.1:4931/api/health"), "port must be closed after stop()");
+	fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("start() concurrent calls share ONE server (same URL, no port+1 duplicate)", async () => {
+	const dir = tmpDeckDir();
+	const dash = createDashboard({ getDeckDir: () => dir, getPort: () => 4933, getPage: () => PAGE });
+	const [a, b, c] = await Promise.all([dash.start(), dash.start(), dash.start()]);
+	assert.ok(a);
+	assert.equal(b, a);
+	assert.equal(c, a);
+	assert.equal(dash.url(), a);
 	dash.stop();
 	fs.rmSync(dir, { recursive: true, force: true });
 });

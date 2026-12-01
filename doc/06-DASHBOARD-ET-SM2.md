@@ -6,7 +6,8 @@
 
 - HTTP **in-process dans l'extension**, bind `127.0.0.1` uniquement ; port par défaut **4747** + balayage (10 ports) si occupé ; `server.unref()` ; close sur `session_shutdown` ; check `Origin` sur les POST ; token aléatoire dans l'URL en option paranoïa.
 - Page unique `dashboard/dashboard.html` (HTML + fetch, zéro dépendance, zéro build).
-- Auto-open 1×/session si `dashboard.autoOpen` (défaut true) et pas headless ; sinon lien seul (widget TUI / notify RPC / texte).
+- Démarrage auto à `session_start` **uniquement si le compagnon est actif** (`config.mode !== "off"`) ; en mode off, démarrage manuel via `/compagnon dashboard`.
+- Auto-open du navigateur 1×/session au lancement si `dashboard.autoOpen` (**défaut false**) + mode TUI + UI dispo + aucun onglet viewer actif ; sinon lien seul (widget TUI / notify RPC / texte). Ouverture manuelle à tout moment : `/compagnon dashboard open` (navigateur système si une UI existe, indépendamment de `autoOpen`).
 
 ## Onglets
 

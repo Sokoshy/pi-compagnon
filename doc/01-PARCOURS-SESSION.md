@@ -68,7 +68,7 @@ Utilisateur : ok, et maintenant la page de profil
 ## Le déroulé complet
 
 ### 0. Restore (automatique, invisible)
-`session_start` → si `.compagnon/profile.md` actif → message de restauration injecté dans le contexte (sans tour déclenché) : relit profile/progress/project-map, **cherche les décisions en attente dans tout `progress.md`**, ne répète pas l'onboarding. Voir `03-ETAT-APPRENANT.md`.
+`session_start` → si `.compagnon/profile.md` actif → message de restauration injecté dans le contexte (sans tour déclenché) : relit profile/progress/project-map, **cherche les décisions en attente dans tout `progress.md`**, ne répète pas l'onboarding ; le serveur dashboard démarre aussi automatiquement à ce moment (sauf mode off). Voir `03-ETAT-APPRENANT.md`.
 
 ### 1. Onboarding (première fois seulement)
 Une question à la fois, via `compagnon_question` (picker) ou texte. Voir `03-ETAT-APPRENANT.md` §Onboarding.

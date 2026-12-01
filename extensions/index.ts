@@ -48,7 +48,7 @@ import { registerWidget, type WidgetSnapshot } from "./widget.ts";
 import { collectMutations, flushCapture, captureNote } from "./capture.ts";
 import { createBuilder } from "./builder.ts";
 import { appendBuildLog, setLearningModeLine } from "./notes.ts";
-import { createDashboard, openBrowser } from "./server.ts";
+import { createDashboard, openBrowser, resolveBrowserOpen, parseDashboardCommand } from "./server.ts";
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL_DIR = path.join(PKG_DIR, "skills", "compagnon");
@@ -413,7 +413,7 @@ export default function (pi: ExtensionAPI): void {
 	});
 
 	// ------------------------------------------------------------------
-	// Dashboard (lazy start, auto-open once per session) + widget.
+	// Dashboard (lazy start; the browser open is a separate decision) + widget.
 	// ------------------------------------------------------------------
 	const dashboard = createDashboard({
 		getDeckDir: () => DECK_DIR,
@@ -421,17 +421,43 @@ export default function (pi: ExtensionAPI): void {
 		getPage: dashboardPage,
 	});
 	let autoOpened = false;
-	const ensureDashboard = async (ctx: { mode: string; hasUI: boolean }) => {
+	// Start-only: never throws, returns the URL or null. Opening the browser is
+	// a separate decision (resolveBrowserOpen) — maybeAutoOpen at session_start,
+	// /compagnon dashboard open on demand.
+	const ensureDashboard = async () => {
 		try {
-			const url = await dashboard.start();
-			if (!url) return null;
-			if (!autoOpened && config.dashboard.autoOpen && ctx.hasUI && ctx.mode === "tui") {
-				autoOpened = true;
-				if (!(await dashboard.viewerActive())) openBrowser(url);
-			}
-			return url;
+			return await dashboard.start();
 		} catch {
 			return null;
+		}
+	};
+	// Auto-open the browser once per session at startup — only when autoOpen is
+	// on (default off since the server/open split): TUI + UI, no active viewer.
+	// One decision site for both flows (auto at session_start, explicit command).
+	const decideOpen = (
+		ctx: { mode: string; hasUI: boolean },
+		opts: { explicit: boolean; alreadyOpened: boolean; viewerActive: boolean },
+	) =>
+		resolveBrowserOpen({
+			autoOpen: config.dashboard.autoOpen,
+			mode: ctx.mode,
+			hasUI: ctx.hasUI,
+			alreadyOpened: opts.alreadyOpened,
+			viewerActive: opts.viewerActive,
+			explicit: opts.explicit,
+		});
+	// Auto-open the browser once per session at startup — only when autoOpen is
+	// on (default off since the server/open split): TUI + UI, no active viewer.
+	const maybeAutoOpen = async (ctx: { mode: string; hasUI: boolean }) => {
+		try {
+			const url = await ensureDashboard();
+			if (!url) return;
+			if (decideOpen(ctx, { explicit: false, alreadyOpened: autoOpened, viewerActive: await dashboard.viewerActive() }) === "open") {
+				autoOpened = true;
+				openBrowser(url);
+			}
+		} catch {
+			/* never break the session */
 		}
 	};
 
@@ -573,7 +599,10 @@ export default function (pi: ExtensionAPI): void {
 			sessionModel = {};
 		}
 		// Session-scoped resources (docs: no background resource from the factory).
-		void ensureDashboard(ctx);
+		// The dashboard server starts at launch only while learning is active
+		// (mode off ⇔ level 0 ⇒ no server); /compagnon dashboard can start it
+		// manually at any time.
+		if (config.mode !== "off") void maybeAutoOpen(ctx);
 		void refreshWidget(ctx);
 	});
 
@@ -599,7 +628,8 @@ export default function (pi: ExtensionAPI): void {
 		"learn", "status", "gate on", "gate off",
 		"level 0", "level 1", "level 2", "level 3", "level 4", "level 5",
 		"ship", "pause", "resume", "reset",
-		"dashboard", "mode sidecar", "mode inline", "mode light", "mode off",
+		"dashboard", "dashboard open", "dashboard auto-open on", "dashboard auto-open off",
+		"mode sidecar", "mode inline", "mode light", "mode off",
 		"builder auto", "builder hc", "builder subagent",
 	];
 
@@ -645,6 +675,7 @@ export default function (pi: ExtensionAPI): void {
 									: "")
 							: "state: none (onboarding will run on /compagnon learn)",
 						`mode: ${config.mode} · level ${config.level} (${levelSpec(config.level).name}) · builder: ${config.builder}`,
+						`dashboard: ${dashboard.url() ?? "not started"} · auto-open ${config.dashboard.autoOpen ? "on" : "off"}`,
 					];
 					ctx.ui.notify(lines.join("\n"), "info");
 					return;
@@ -787,16 +818,50 @@ export default function (pi: ExtensionAPI): void {
 					}
 					return;
 				}
-				if (sub === "dashboard") {
-					const url = await ensureDashboard(ctx);
-					if (!url) {
-						ctx.ui.notify("Dashboard could not start (no free port). Set dashboard.port in ~/.compagnon/pi/config.json.", "error");
-						return;
-					}
-					ctx.ui.notify(`Dashboard: ${url}`, "info");
-					if (config.dashboard.autoOpen && ctx.mode === "tui" && !(await dashboard.viewerActive())) openBrowser(url);
+			if (sub === "dashboard") {
+				const cmd = parseDashboardCommand(rest);
+				if (cmd.kind === "usage") {
+					ctx.ui.notify("Usage: /compagnon dashboard [open|auto-open on|off]", "warning");
 					return;
 				}
+				if (cmd.kind === "auto-open") {
+					config.dashboard.autoOpen = cmd.value;
+					if (!saveConfig(config)) {
+						ctx.ui.notify("Dashboard auto-open: config NOT saved (check ~/.compagnon/pi/config.json) — applies to this session only.", "error");
+						return;
+					}
+					appendStatus(`dashboard auto-open ${cmd.value ? "on" : "off"}`);
+					ctx.ui.notify(
+						cmd.value
+							? "Dashboard auto-open: on — the browser opens once per session at startup (TUI only)."
+							: "Dashboard auto-open: off — the server still starts at launch, but the browser opens only via /compagnon dashboard open.",
+						"info",
+					);
+					return;
+				}
+				const url = await ensureDashboard();
+				if (!url) {
+					ctx.ui.notify("Dashboard could not start (no free port). Set dashboard.port in ~/.compagnon/pi/config.json.", "error");
+					return;
+				}
+				if (cmd.kind === "open") {
+					// Explicit open: independent of autoOpen — whenever a UI exists
+					// (tui, or rpc with UI; the browser opens on pi's host machine).
+					if (decideOpen(ctx, { explicit: true, alreadyOpened: true, viewerActive: false }) === "open") {
+						autoOpened = true; // an explicit open also consumes the once-per-session auto-open
+						openBrowser(url);
+						ctx.ui.notify(`Dashboard opened in the system browser: ${url}`, "info");
+					} else {
+						ctx.ui.notify(`Dashboard (no local UI — copy this URL into a browser): ${url}`, "info");
+					}
+				} else {
+					// Plain /compagnon dashboard: start + show the URL only. Opening
+					// the browser is exclusively /compagnon dashboard open.
+					ctx.ui.notify(`Dashboard: ${url}`, "info");
+				}
+				void refreshWidget(ctx);
+				return;
+			}
 
 				if (sub === "mode") {
 					const value = rest[0];
@@ -833,7 +898,7 @@ export default function (pi: ExtensionAPI): void {
 				}
 
 				ctx.ui.notify(
-					"Usage: /compagnon learn [task] · status · gate on|off · level <0-5> · ship [min] <reason> · pause · resume · reset",
+					"Usage: /compagnon learn [task] · status · gate on|off · level <0-5> · ship [min] <reason> · pause · resume · reset · dashboard [open|auto-open on|off] · mode sidecar|inline|light|off · builder auto|hc|subagent",
 					"warning",
 				);
 			} catch {

@@ -85,7 +85,9 @@ Full detail: [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 | `/compagnon ship [min] <reason>` | Disarm the gate for N minutes (default 10), never questioned |
 | `/compagnon gate on\|off` | Mechanical gate on edits (default: off) |
 | `/compagnon mode sidecar\|inline\|light\|off` | Where learning lives (default: sidecar = dashboard) |
-| `/compagnon dashboard` | Show the URL (+ auto-open browser) |
+| `/compagnon dashboard` | Start the server if needed and show the URL (no browser) |
+| `/compagnon dashboard open` | Show the URL and open it in the system browser (if a UI exists) |
+| `/compagnon dashboard auto-open on\|off` | Persist `dashboard.autoOpen` in `config.json` (browser auto-open at launch) |
 | `/compagnon builder auto\|hc\|subagent` | Force the builder adapter (default: auto = hc if available) |
 | `/skill:compagnon` | Direct skill invocation (without the extension command) |
 
@@ -112,8 +114,10 @@ Full detail: [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 
 `http://127.0.0.1:4747` (port scan if busy), served by the extension, loopback-only bind.
 Tabs: **Live** (current lesson) · **Review** (due cards) · **Quiz** · **Lessons** · **Progress**
-(streak, weakest-first topics, memory strength). Auto-opens once per session
-(`dashboard.autoOpen`, default true) + permanent link in the TUI widget. Dashboard answers are
+(streak, weakest-first topics, memory strength). The server starts automatically at
+session start unless mode is `off`. The browser auto-opens once per TUI session only if
+`dashboard.autoOpen` is true (default **false**); otherwise `/compagnon dashboard open`
+opens it manually. Permanent link in the TUI widget. Dashboard answers are
 graded server-side and reported to the next turn in one line ("Missed: … → clarify in ONE
 phrase"). **The session never waits for a quiz answer.**
 
@@ -145,7 +149,7 @@ Never any screen parsing, never a hard block without UI. Detail: [`doc/08-PORTAB
   "gate": "off",            // "on" | "off"
   "mode": "sidecar",        // sidecar | inline | light | off
   "builder": "auto",        // auto | hc | subagent
-  "dashboard": { "autoOpen": true, "port": 4747 }
+  "dashboard": { "autoOpen": false, "port": 4747 } // browser auto-open at session start (default false)
 }
 ```
 

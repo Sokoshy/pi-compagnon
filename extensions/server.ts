@@ -450,7 +450,13 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 		}
 	}
 
-	async function start(): Promise<string | null> {
+	let startPromise: Promise<string | null> | null = null;
+	/** Concurrent callers share one start: never two servers on port/port+1. */
+	function start(): Promise<string | null> {
+		if (!startPromise) startPromise = startOnce().finally(() => { startPromise = null; });
+		return startPromise;
+	}
+	async function startOnce(): Promise<string | null> {
 		try {
 			if (running) return running.url;
 			const base = opts.getPort();
@@ -524,11 +530,74 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 }
 
 /**
+ * Whether the system browser should open the dashboard URL right now.
+ * - `"open"`     → call openBrowser(url);
+ * - `"url-only"` → headless / already served: deliver the URL as text only
+ *   (widget, notify, RPC) — doc/06 "sinon lien seul".
+ */
+export type BrowserOpenDecision = "open" | "url-only";
+
+export interface BrowserOpenOptions {
+	/** `config.dashboard.autoOpen` (persisted, default false). */
+	autoOpen: boolean;
+	/** `ctx.mode`: "tui" | "rpc" | "print" | "json". */
+	mode: string;
+	/** `ctx.hasUI` — false in print/json: no local browser to open. */
+	hasUI: boolean;
+	/** Auto-open fires once per session (index.ts flag). */
+	alreadyOpened: boolean;
+	/** A viewer tab polled /api/stamp or /api/state less than 10 s ago. */
+	viewerActive: boolean;
+	/** true for the explicit `/compagnon dashboard open` command. */
+	explicit: boolean;
+}
+
+/**
+ * Pure decision (unit-tested, no pi import): should the browser open now?
+ * - explicit command (`/compagnon dashboard open`): open whenever a UI exists
+ *   (tui, or rpc with UI), regardless of autoOpen; print/json stay url-only.
+ * - automatic (session start): open only when autoOpen is on, in TUI, once
+ *   per session, and no viewer tab is already polling the server.
+ */
+export function resolveBrowserOpen(opts: BrowserOpenOptions): BrowserOpenDecision {
+	if (!opts.hasUI) return "url-only";
+	if (opts.explicit) return "open";
+	if (opts.autoOpen && opts.mode === "tui" && !opts.alreadyOpened && !opts.viewerActive) return "open";
+	return "url-only";
+}
+
+/** Parsed form of `/compagnon dashboard …` arguments. */
+export type DashboardCommand =
+	| { kind: "show" }
+	| { kind: "open" }
+	| { kind: "auto-open"; value: boolean }
+	| { kind: "usage" };
+
+/**
+ * Pure parse of the `/compagnon dashboard` sub-command (unit-tested):
+ * no arg → show the URL only · `open` → open the browser · `auto-open on|off` →
+ * persist the toggle. Unknown word, missing value, or extra args → usage.
+ */
+export function parseDashboardCommand(args: string[]): DashboardCommand {
+	if (args.length === 0) return { kind: "show" };
+	if (args[0] === "open") return args.length === 1 ? { kind: "open" } : { kind: "usage" };
+	if (args[0] === "auto-open") {
+		if (args.length !== 2) return { kind: "usage" };
+		if (args[1] === "on") return { kind: "auto-open", value: true };
+		if (args[1] === "off") return { kind: "auto-open", value: false };
+	}
+	return { kind: "usage" };
+}
+
+/**
  * Open the dashboard in the system browser: detached, never blocking.
  * Returns false only when the spawn itself fails.
  */
 export function openBrowser(url: string): boolean {
 	try {
+		// Defense in depth: only a loopback dashboard URL may reach the spawn —
+		// win32 goes through cmd.exe, any other URL would be shell-interpreted.
+		if (!/^https?:\/\/127\.0\.0\.1:\d+\/$/.test(url)) return false;
 		const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
 		const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
 		const child = spawn(cmd, args, { stdio: "ignore", detached: true });

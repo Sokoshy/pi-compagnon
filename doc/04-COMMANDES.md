@@ -12,7 +12,7 @@ Active ou reprend le mode apprentissage. Si l'onboarding est incomplet → seule
 Retour à `active`. Un checkpoint en attente au moment de la pause est re-présenté (pas validé).
 
 ## `/compagnon status`
-Une ligne + détails : niveau du dial, gate on/off, mode, cartes dues (N), leçon en cours, étapes confirmées/en attente, URL du dashboard, adaptateur builder actif.
+Une ligne + détails : niveau du dial, gate on/off, mode, cartes dues (N), leçon en cours, étapes confirmées/en attente, ligne `dashboard: <url|not started> · auto-open on|off`, adaptateur builder actif.
 
 ## `/compagnon reset`
 Reset des notes du projet (voir `03-ETAT-APPRENANT.md` §Reset) : preview → confirmation → backup → templates frais. Deck global et concepts **non** touchés.
@@ -34,7 +34,15 @@ Où vit l'apprentissage (learn-with-claude) :
 - **off** : apprentissage désactivé (checkpoints subsistent tant que level ≥ 1 ? non — off coupe aussi les checkpoints ; équivalent `level 0` côté enseignement).
 
 ## `/compagnon dashboard`
-Affiche l'URL du dashboard (`ctx.ui.notify` + widget) et l'ouvre dans le navigateur si `dashboard.autoOpen` et pas headless.
+Démarre le serveur si besoin, puis affiche l'URL du dashboard (`ctx.ui.notify` + widget TUI). **N'ouvre pas le navigateur.**
+
+> Au lancement (`session_start`), le serveur démarre automatiquement **uniquement si le compagnon est actif** (`config.mode !== "off"` ; off ⇔ level 0). En mode off : pas de serveur auto, mais `/compagnon dashboard` peut toujours le démarrer manuellement.
+
+## `/compagnon dashboard open`
+Démarre le serveur si besoin, affiche l'URL et l'ouvre dans le navigateur par défaut du système (`xdg-open` / `open` / `cmd start`) si une UI existe (TUI, ou RPC avec UI — le navigateur s'ouvre alors sur la machine hôte de pi) — indépendamment de `dashboard.autoOpen`. En print/json (headless, pas d'UI) : affiche seulement l'URL à copier.
+
+## `/compagnon dashboard auto-open on|off`
+Persiste `dashboard.autoOpen` dans `config.json` (même pattern que gate/mode/builder), notifié dans le chat. Auto-open au lancement : 1×/session, seulement si `autoOpen` est true + mode TUI + UI dispo + aucun onglet viewer actif (poll < 10 s).
 
 ## `/compagnon builder auto|hc|subagent`
 Force l'adaptateur du builder (défaut : **auto** = hc si dispo, sinon subagent). Voir `07-BUILDER.md`.

@@ -526,7 +526,7 @@ test("config: defaults when the file is absent", (t) => {
     gate: "off",
     mode: "sidecar",
     builder: "auto",
-    dashboard: { autoOpen: true, port: DEFAULT_PORT },
+    dashboard: { autoOpen: false, port: DEFAULT_PORT },
   });
   assert.deepEqual(loadConfig(), defaultConfig());
 });
@@ -549,7 +549,7 @@ test("config: corrupt or partial files keep per-field defaults", (t) => {
     gate: "on",
     mode: "sidecar",
     builder: "auto",
-    dashboard: { autoOpen: true, port: 5000 },
+    dashboard: { autoOpen: false, port: 5000 },
   });
 
   // Out-of-range or mistyped fields fall back one by one.
@@ -568,7 +568,7 @@ test("config: save is atomic, creates the directory and round-trips", (t) => {
     gate: "on" as const,
     mode: "inline" as const,
     builder: "hc" as const,
-    dashboard: { autoOpen: false, port: 4800 },
+    dashboard: { autoOpen: true, port: 4800 },
   };
   assert.equal(saveConfig(wanted), true);
   assert.deepEqual(loadConfig(), wanted);

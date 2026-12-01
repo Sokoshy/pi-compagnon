@@ -41,6 +41,9 @@ export type CompagnonMode = "sidecar" | "inline" | "light" | "off";
 export type CompagnonBuilder = "auto" | "hc" | "subagent";
 
 export interface CompagnonDashboardConfig {
+  /** Open the system browser once per session at startup (default FALSE: the
+   *  server starts with the session, the browser only via /compagnon dashboard open).
+   *  Toggle: /compagnon dashboard auto-open on|off. */
   autoOpen: boolean;
   port: number;
 }
@@ -216,7 +219,7 @@ export function defaultConfig(): CompagnonConfig {
     gate: "off",
     mode: "sidecar",
     builder: "auto",
-    dashboard: { autoOpen: true, port: DEFAULT_PORT },
+    dashboard: { autoOpen: false, port: DEFAULT_PORT },
   };
 }
 

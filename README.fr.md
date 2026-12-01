@@ -74,7 +74,9 @@ Détail complet : [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 | `/compagnon ship [min] <raison>` | Désarme le gate N minutes (défaut 10), jamais questionné |
 | `/compagnon gate on\|off` | Gate mécanique sur les edits (défaut : off) |
 | `/compagnon mode sidecar\|inline\|light\|off` | Où vit l'apprentissage (défaut : sidecar = dashboard) |
-| `/compagnon dashboard` | Affiche l'URL (+ auto-open navigateur) |
+| `/compagnon dashboard` | Démarre le serveur si besoin, affiche l'URL (sans navigateur) |
+| `/compagnon dashboard open` | Affiche l'URL et l'ouvre dans le navigateur système (si UI dispo) |
+| `/compagnon dashboard auto-open on\|off` | Persiste `dashboard.autoOpen` dans `config.json` (auto-open au lancement) |
 | `/compagnon builder auto\|hc\|subagent` | Force l'adaptateur builder (défaut : auto = hc si dispo, sinon subagent) |
 | `/skill:compagnon` | Invocation directe du skill (sans la commande extension) |
 
@@ -101,7 +103,7 @@ Détail complet : [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 
 `http://127.0.0.1:4747` (balayage de ports si occupé), servi par l'extension, bind loopback uniquement.
 Onglets : **Live** (leçon en cours) · **Review** (cartes dues) · **Quiz** · **Lessons** · **Progress** (streak, topics weakest-first, force mémoire).
-Auto-open 1×/session (`dashboard.autoOpen`, défaut true) + lien permanent dans le widget TUI. Réponses du dashboard : notées côté serveur, rapportées au tour suivant en une ligne (« Missed: … → clarifie en UNE phrase »). **La session n'attend jamais une réponse de quiz.**
+Le serveur démarre automatiquement au lancement de la session (sauf mode off) ; le navigateur ne s'ouvre qu'avec `dashboard.autoOpen` (défaut **false**, 1×/session, TUI uniquement) ou manuellement via `/compagnon dashboard open` + lien permanent dans le widget TUI. Réponses du dashboard : notées côté serveur, rapportées au tour suivant en une ligne (« Missed: … → clarifie en UNE phrase »). **La session n'attend jamais une réponse de quiz.**
 
 ## État & mémoire
 
@@ -129,7 +131,7 @@ Cible : **« marche partout où `pi --mode rpc` marche »** — T3 Code, Paseo, 
   "gate": "off",             // "on" | "off"
   "mode": "sidecar",         // sidecar | inline | light | off
   "builder": "auto",         // auto | hc | subagent
-  "dashboard": { "autoOpen": true, "port": 4747 }
+  "dashboard": { "autoOpen": false, "port": 4747 } // auto-open navigateur au lancement (défaut false)
 }
 ```
 
