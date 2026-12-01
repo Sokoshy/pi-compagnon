@@ -97,7 +97,7 @@
  * │     expiration (re-armement auto)                                        │
  * │ 21. bash `mv a .compagnon/b`                   → ALLOW (dest exemptée,   │
  * │     best effort) ; `cp .compagnon/a /etc/x`    → DENY (dest non exempt)  │
- * │ 22. write ~/.compagnon/config.json           → ALLOW ; write dans      │
+ * │ 22. write ~/.compagnon/pi/config.json         → ALLOW ; write dans      │
  * │     pkgDir → ALLOW ; write <pkgDir>/.gitignore → DENY (carve-out)       │
  * │ 23. entrée malformée (path non-string, command non-string, state cassé) │
  * │     → jamais de throw : fail-open (allow) ou deny explicite             │
@@ -134,9 +134,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-// Type-only imports : AUCUN import runtime de pi ni de config.ts → le cœur pur
-// reste chargeable/testable avec `node --test` sans node_modules (D13 : interface
-// CompagnonConfig/loadConfig/saveConfig de tasks/p1a-state.md §3, fournie par un autre agent).
+// Imports : `compagnonDir` (config.ts) est le seul import runtime du cœur avec
+// les built-ins `node:*` — un module pur, donc le cœur reste chargeable/testable
+// avec `node --test` sans node_modules. L'API pi reste en `import type`.
+import { compagnonDir } from "./config.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // ===========================================================================
@@ -261,11 +262,12 @@ function candidateRoots(cwd: string): string[] {
 
 /**
  * Exemption de chemin (toujours, même sans approbation) :
- * `.compagnon/**` (sous cwd ou un parent jusqu'à la racine git), `~/.compagnon/**`,
- * `<pkgDir>/**` (si pkgDir non vide). Résout le chemin (path.resolve tue les `..`),
- * étend `~`, refuse le contournement par symlink (lstat sur toute la chaîne
- * zone→cible), par hard link (statSync : nlink > 1 → inode partagé hors zone), et
- * carve-out `.gitignore`/`.git` (jamais exemptés, même dans le package).
+ * `.compagnon/**` (sous cwd ou un parent jusqu'à la racine git), `~/.compagnon/pi/**`
+ * (le dossier global de ce harnais, cf. config.ts), `<pkgDir>/**` (si pkgDir non
+ * vide). Résout le chemin (path.resolve tue les `..`), étend `~`, refuse le
+ * contournement par symlink (lstat sur toute la chaîne zone→cible), par hard link
+ * (statSync : nlink > 1 → inode partagé hors zone), et carve-out
+ * `.gitignore`/`.git` (jamais exemptés, même dans le package).
  */
 export function isPathExempt(p: string, cwd: string, pkgDir: string): boolean {
   try {
@@ -274,7 +276,7 @@ export function isPathExempt(p: string, cwd: string, pkgDir: string): boolean {
     if (abs === "~" || abs.startsWith("~/")) abs = path.join(os.homedir(), abs.slice(1));
     abs = path.resolve(cwd, abs); // absolu + normalisé ; `..` neutralisé ici
     const zones: string[] = candidateRoots(cwd).map((d) => path.join(d, ".compagnon"));
-    zones.push(path.join(os.homedir(), ".compagnon"));
+    zones.push(compagnonDir()); // zone globale du harnais (~/.compagnon/pi)
     // pkgDir vide/falsy → AUCUNE zone package (D9 : jamais tout le cwd exempté)
     if (typeof pkgDir === "string" && pkgDir.trim() !== "") zones.push(path.resolve(pkgDir));
     for (const zone of zones) {

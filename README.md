@@ -4,7 +4,7 @@
 > The AI writes the code; you design, decide and validate. Never the other way around.
 
 > **Status: v0.1 shipped** — all phases delivered (skill, extension, dashboard, builder, non-software
-> domains), 178 tests green, real E2E. Docs: [`doc/`](doc/) (French) ·
+> domains), 190 tests green, real E2E. Docs: [`doc/`](doc/) (French) ·
 > [README en français](README.fr.md)
 
 ---
@@ -32,7 +32,7 @@ proactive capture — you never have to trigger anything.
   Escape hatch: `ship`.
 - **Local web dashboard** (from learn-with-claude): lessons, quizzes, SM-2 flashcards, progress —
   on `http://127.0.0.1:4747`. The session **never waits** for a quiz answer.
-- **Global SM-2 deck** across projects (`~/.compagnon/deck.json`) + derived concept levels
+- **Global SM-2 deck** across projects (`~/.compagnon/pi/deck.json`) + derived concept levels
   (`concepts.json`). Wrong answers come back in 10 minutes.
 - **Proactive**: captures what you saw/validated/missed on its own (`turn_end` hook).
 - **Portable**: works everywhere `pi --mode rpc` works (T3 Code, Paseo, PandaCode, MonoCode…)
@@ -121,8 +121,12 @@ phrase"). **The session never waits for a quiz answer.**
 
 | Where | What |
 |---|---|
-| `<project>/.compagnon/` | `profile.md`, `progress.md` (decisions + pending), `project-map.md`, `backups/` |
-| `~/.compagnon/` | `deck.json` (**global** SM-2 deck across projects), `concepts.json` (derived levels), `config.json` |
+| `<project>/.compagnon/` | `profile.md`, `progress.md` (decisions + pending), `project-map.md`, `backups/` — **shared**, same learner |
+| `~/.compagnon/pi/` | `deck.json` (**global** SM-2 deck across projects), `concepts.json` (derived levels), `config.json` |
+
+Global state is per-harness (`pi/` here, `opencode/` for the OpenCode twin) so two harnesses never
+fight over one deck. On first start, `config.json`/`deck.json`/`concepts.json` migrate once from the
+legacy `~/.compagnon/` (left intact, marked `.migrated-pi`); the project `.compagnon/` stays shared.
 
 ## Portability
 
@@ -131,7 +135,7 @@ pi as a native provider (RPC). The web dashboard = universal surface (any browse
 modes: dialogs via JSON protocol (RPC) or text questions with numbered options (print/json).
 Never any screen parsing, never a hard block without UI. Detail: [`doc/08-PORTABILITE.md`](doc/08-PORTABILITE.md)
 
-## Configuration (`~/.compagnon/config.json`)
+## Configuration (`~/.compagnon/pi/config.json`)
 
 ```jsonc
 {

@@ -138,7 +138,7 @@ adapt it, negotiate it, or describe it in domain words as if its rules differed.
 
 - Write tools stay blocked until an Implementation checkpoint is approved for
   this step; the budget, the deny reason, the `.compagnon/**` and
-  `~/.compagnon/**` exemptions, and the escape hatches (`/compagnon ship
+  `~/.compagnon/pi/**` exemptions, and the escape hatches (`/compagnon ship
   [min] <reason>`, `gate off`) are the learner's, unchanged.
 - The manuscript, the rules document or the lyric file is a **normal file**: it
   needs approval like a source file, and it is not an exempt path.

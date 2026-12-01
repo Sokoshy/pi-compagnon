@@ -21,9 +21,9 @@ pi-compagnon/
 │   ├── restore.ts          # construction du message de restauration (pointeurs uniquement)
 │   ├── question.ts         # compagnon_question : composant custom TUI | ui.select dialog JSON (RPC) | texte (print/json)
 │   ├── gate.ts             # pi.on("tool_call") → { block: true } + budget + exemptions + ship
-│   ├── config.ts           # ~/.compagnon/config.json : défauts, load tolérant, save atomique (PUR)
+│   ├── config.ts           # ~/.compagnon/pi/config.json : défauts, load tolérant, save atomique (PUR)
 │   ├── dial.ts             # niveaux 0-5, levels.json, shape-check (niveaux ≥ 3)
-│   ├── deck.ts             # port store.js SM-2 (~/.compagnon/deck.json) + concepts.json dérivé (PUR, testé)
+│   ├── deck.ts             # port store.js SM-2 (~/.compagnon/pi/deck.json) + concepts.json dérivé (PUR, testé)
 │   ├── server.ts           # dashboard HTTP in-process 127.0.0.1 (pattern pi-teach)
 │   ├── widget.ts           # setWidget TUI : progrès + cartes dues + URL (no-op hors TUI)
 │   ├── capture.ts          # turn_end → progress.md + deck + concepts.json (capture proactive)
@@ -68,7 +68,7 @@ pi-compagnon/
 
 ## Persistance
 
-- Événements pédagogiques durables : fichiers (`.compagnon/`, `~/.compagnon/`) — **la source de vérité**, jamais la mémoire du process.
+- Événements pédagogiques durables : fichiers (`.compagnon/`, `~/.compagnon/pi/`) — **la source de vérité**, jamais la mémoire du process.
 - `pi.appendEntry("compagnon-progress", …)` éventuel pour le suivi inter-restarts de session (mais re-lu depuis les fichiers à chaque `session_start` — extension stateless).
 
 ## Anti-dépendances (à ne JAMAIS introduire)

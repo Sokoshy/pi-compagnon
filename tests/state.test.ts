@@ -29,9 +29,11 @@ import {
 import { RESTORE_CUSTOM_TYPE, buildRestoreMessage } from "../extensions/restore.ts";
 import {
   DEFAULT_PORT,
+  MIGRATION_MARKER_NAME,
   configFilePath,
-  defaultConfig,
   compagnonDir,
+  defaultConfig,
+  legacyCompagnonDir,
   loadConfig,
   normalizeConfig,
   saveConfig,
@@ -112,7 +114,7 @@ function restoreFor(stateDir: string): string {
   return buildRestoreMessage(stateDir, SKILL_DIR);
 }
 
-/** Points `$HOME` at a temp directory (`os.homedir()` honours it on POSIX). */
+/** Points `$HOME` at a temp directory (config.ts's homeDir() honours it). */
 function tempHome(t: TestContext): string {
   const home = path.join(tempRoot(t), "home");
   fs.mkdirSync(home, { recursive: true });
@@ -510,13 +512,13 @@ test("restore never changes state", (t) => {
 });
 
 // ---------------------------------------------------------------------------
-// Global config (~/.compagnon/config.json, decisions.md D13)
-// ---------------------------------------------------------------------------
+// Global config (~/.compagnon/pi/config.json, decisions.md D13) + the
+// one-time migration from the legacy ~/.compagnon/ (harness isolation).
 
 test("config: defaults when the file is absent", (t) => {
   const home = tempHome(t);
-  assert.equal(compagnonDir(), path.join(home, ".compagnon"));
-  assert.equal(configFilePath(), path.join(home, ".compagnon", "config.json"));
+  assert.equal(compagnonDir(), path.join(home, ".compagnon", "pi"));
+  assert.equal(configFilePath(), path.join(home, ".compagnon", "pi", "config.json"));
   assert.deepEqual(defaultConfig(), {
     level: 1,
     gate: "off",
@@ -529,7 +531,7 @@ test("config: defaults when the file is absent", (t) => {
 
 test("config: corrupt or partial files keep per-field defaults", (t) => {
   const home = tempHome(t);
-  const dir = path.join(home, ".compagnon");
+  const dir = path.join(home, ".compagnon", "pi");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "config.json");
 
@@ -569,7 +571,7 @@ test("config: save is atomic, creates the directory and round-trips", (t) => {
   assert.equal(saveConfig(wanted), true);
   assert.deepEqual(loadConfig(), wanted);
   // No temp file left behind, and the file is valid JSON on its own.
-  assert.deepEqual(fs.readdirSync(path.join(home, ".compagnon")), ["config.json"]);
+  assert.deepEqual(fs.readdirSync(path.join(home, ".compagnon", "pi")), ["config.json"]);
   assert.deepEqual(JSON.parse(fs.readFileSync(configFilePath(), "utf8")), wanted);
 });
 
@@ -579,4 +581,52 @@ test("config: save returns false instead of throwing", (t) => {
   fs.writeFileSync(path.join(home, ".compagnon"), "not a directory\n");
   assert.equal(saveConfig(defaultConfig()), false);
   assert.deepEqual(loadConfig(), defaultConfig());
+});
+
+test("config: legacy ~/.compagnon migrates once into ~/.compagnon/pi", (t) => {
+  const home = tempHome(t);
+  const legacy = path.join(home, ".compagnon");
+  fs.mkdirSync(legacy, { recursive: true });
+  const legacyConfig = JSON.stringify({ level: 4, gate: "on" }, null, 2);
+  const legacyDeck = JSON.stringify({ version: 1, lessons: [] });
+  fs.writeFileSync(path.join(legacy, "config.json"), legacyConfig);
+  fs.writeFileSync(path.join(legacy, "deck.json"), legacyDeck);
+  fs.writeFileSync(path.join(legacy, "learner-notes.md"), "keep me");
+
+  // loadConfig() migrates on the way: host copies, marker, legacy intact.
+  const cfg = loadConfig();
+  assert.equal(cfg.level, 4, "migrated config is the live one");
+  assert.equal(cfg.gate, "on");
+  const host = path.join(home, ".compagnon", "pi");
+  assert.equal(legacyCompagnonDir(), legacy);
+  assert.equal(fs.readFileSync(path.join(host, "config.json"), "utf8"), legacyConfig, "host copy");
+  assert.equal(fs.readFileSync(path.join(host, "deck.json"), "utf8"), legacyDeck, "host copy");
+  assert.ok(!fs.existsSync(path.join(host, "learner-notes.md")), "only state files migrate");
+  assert.ok(fs.existsSync(path.join(legacy, MIGRATION_MARKER_NAME)), "marker present");
+  assert.equal(
+    fs.readFileSync(path.join(legacy, "config.json"), "utf8"),
+    legacyConfig,
+    "legacy file byte-identical",
+  );
+  assert.equal(fs.readFileSync(path.join(legacy, "learner-notes.md"), "utf8"), "keep me");
+  assert.deepEqual(
+    fs.readdirSync(legacy).sort(),
+    [MIGRATION_MARKER_NAME, "config.json", "deck.json", "learner-notes.md", "pi"].sort(),
+    "the legacy directory is never deleted (the host dir now lives inside it)",
+  );
+
+  // A host edit never flows back into the legacy directory.
+  cfg.level = 2;
+  assert.equal(saveConfig(cfg), true);
+  assert.equal(
+    fs.readFileSync(path.join(legacy, "config.json"), "utf8"),
+    legacyConfig,
+    "an edit in ~/.compagnon/pi does not touch the legacy copy",
+  );
+  assert.equal(loadConfig().level, 2, "the host copy is the live one");
+
+  // The marker makes the migration one-shot: a lost host file is not re-copied.
+  fs.rmSync(path.join(host, "config.json"));
+  assert.deepEqual(loadConfig(), defaultConfig(), "no second migration");
+  assert.ok(fs.existsSync(path.join(legacy, "config.json")), "legacy still there");
 });

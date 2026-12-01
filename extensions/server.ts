@@ -117,7 +117,7 @@ const VIEWER_WINDOW_MS = 10_000;
 const HEALTH_TIMEOUT_MS = 800;
 
 export interface DashboardOptions {
-	/** `~/.compagnon` (config). */
+	/** `~/.compagnon/pi` (config). */
 	getDeckDir(): string;
 	/** config.dashboard.port. */
 	getPort(): number;

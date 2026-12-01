@@ -7,7 +7,12 @@
 | Emplacement | Contenu | Portée |
 |---|---|---|
 | `<projet>/.compagnon/` | `profile.md`, `progress.md`, `project-map.md`, `backups/` | Par projet |
-| `~/.compagnon/` | `deck.json`, `concepts.json`, `config.json` | **Global (cross-projets)** |
+| `~/.compagnon/pi/` | `deck.json`, `concepts.json`, `config.json` | **Global (cross-projets, par harnais)** |
+
+L'état global vit dans un sous-dossier par harnais (`pi/` ici, `opencode/` pour OpenCode) : deux
+harnais ne partagent plus les mêmes fichiers. Au premier démarrage, `config.json`/`deck.json`/
+`concepts.json` sont copiés une seule fois depuis l'ancien `~/.compagnon/` (jamais supprimé,
+marqué `.migrated-pi`) ; `.compagnon/` en projet reste partagé (même apprenant, un harnais à la fois).
 
 ## `.compagnon/profile.md`
 Snapshot compact des préférences et du niveau : `Learning mode: active|paused`, `Onboarding: complete|incomplete (+ Remaining list)`, niveau de programmation, stack, objectif, préférences (cadence, style de raisonnement, qui code), `Domain` (phase 5). Mise à jour en place (pas d'empilement d'historique).

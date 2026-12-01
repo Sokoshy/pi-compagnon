@@ -4,7 +4,7 @@
 > L'IA écrit le code ; toi tu conçois, tu décides et tu valides. Jamais l'inverse.
 
 > **Statut : v0.1 implémentée** — toutes les phases livrées (skill, extension, dashboard, builder,
-> domaines hors-dev), 178 tests verts, E2E réels. Documentation : [`doc/`](doc/) ·
+> domaines hors-dev), 190 tests verts, E2E réels. Documentation : [`doc/`](doc/) ·
 > Phases : [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md) ·
 > [English README](README.md)
 ---
@@ -22,7 +22,7 @@ Remplace `pi-horka-mentor` dont les limites étaient : dépendance dure à Conte
 - **Dial d'autonomie 0–5** (issu de socratiskill) : défaut **1** = « l'IA build, je valide » ; jusqu'à **5** = « je code tout ».
 - **Gate mécanique optionnel** (issu de socratiskill) : bloque les edits tant qu'un checkpoint n'est pas validé. Échappatoire : `ship`.
 - **Dashboard web local** (issu de learn-with-claude) : leçons, quiz, flashcards SM-2, progrès — sur `http://127.0.0.1:4747`. La session **n'attend jamais** une réponse de quiz.
-- **Deck SM-2 global** cross-projets (`~/.compagnon/deck.json`) + niveaux de concepts dérivés (`concepts.json`).
+- **Deck SM-2 global** cross-projets (`~/.compagnon/pi/deck.json`) + niveaux de concepts dérivés (`concepts.json`).
 - **Proactif** : capture tout seul ce que tu as vu/validé/raté (hook `turn_end`) — jamais besoin de le déclencher.
 - **Portable** : marche partout où `pi --mode rpc` marche (T3 Code, Paseo, PandaCode, MonoCode…) et dans tous les modes pi (TUI, print, json, rpc). herdr-app/hc = confort uniquement, jamais une dépendance.
 
@@ -107,14 +107,19 @@ Auto-open 1×/session (`dashboard.autoOpen`, défaut true) + lien permanent dans
 
 | Où | Quoi |
 |---|---|
-| `<projet>/.compagnon/` | `profile.md`, `progress.md` (décisions + pending), `project-map.md`, `backups/` |
-| `~/.compagnon/` | `deck.json` (deck SM-2 **global** cross-projets), `concepts.json` (niveaux dérivés), `config.json` |
+| `<projet>/.compagnon/` | `profile.md`, `progress.md` (décisions + pending), `project-map.md`, `backups/` — **partagé**, même apprenant |
+| `~/.compagnon/pi/` | `deck.json` (deck SM-2 **global** cross-projets), `concepts.json` (niveaux dérivés), `config.json` |
+
+L'état global est par harnais (`pi/` ici, `opencode/` pour le jumeau OpenCode) : deux harnais ne se
+marchent jamais dessus. Au premier démarrage, `config.json`/`deck.json`/`concepts.json` migrent une
+seule fois depuis l'ancien `~/.compagnon/` (laissé intact, marqué `.migrated-pi`) ; le `.compagnon/`
+du projet reste partagé.
 
 ## Portabilité
 
 Cible : **« marche partout où `pi --mode rpc` marche »** — T3 Code, Paseo, PandaCode et MonoCode ont pi en provider natif (RPC). Le dashboard web = surface universelle (n'importe quel navigateur). En mode sans UI : dialogs via protocole JSON (RPC) ou questions texte avec options numérotées (print/json). Jamais de parsing d'écran, jamais de blocage sans UI. Détail : [`doc/08-PORTABILITE.md`](doc/08-PORTABILITE.md)
 
-## Configuration (`~/.compagnon/config.json`)
+## Configuration (`~/.compagnon/pi/config.json`)
 
 ```jsonc
 {

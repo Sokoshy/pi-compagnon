@@ -45,8 +45,9 @@ import { compagnonDir } from "./config.ts";
 import { Type } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { registerWidget, type WidgetSnapshot } from "./widget.ts";
-import { collectMutations, flushCapture, captureNote, mergeBuildLog } from "./capture.ts";
+import { collectMutations, flushCapture, captureNote } from "./capture.ts";
 import { createBuilder } from "./builder.ts";
+import { appendBuildLog, setLearningModeLine } from "./notes.ts";
 import { createDashboard, openBrowser } from "./server.ts";
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -74,39 +75,8 @@ const COMPACT_INSTRUCTIONS = [
 	"A pending Implementation checkpoint is NOT an approval: restarting or compacting is not approval, and no write budget is considered granted unless the user answered the checkpoint.",
 ].join(" ");
 
-/**
- * Append a mechanical build-log line under `## Build log` in progress.md,
- * keeping the newest BUILD_LOG_MAX lines. The learner's semantic notes stay
- * untouched (doc/02: the model owns the topics; this section is generated).
- */
-const BUILD_LOG_MAX = 30;
-/**
- * Audit release M3: the extension must never write through a symlinked state
- * file (a single approved step could plant a persistent write-through).
- * Returns true when the path is a regular file on disk — no symlink, no
- * missing parent oddities. Fail-open: refusal = skip the mechanical write.
- */
-function isRegularFileSync(file: string): boolean {
-	try {
-		const st = fs.lstatSync(file);
-		return st.isFile() && !st.isSymbolicLink();
-	} catch {
-		return false;
-	}
-}
-
-function appendBuildLog(progressPath: string, line: string): void {
-	// Le cœur (fusion, titre en ligne exacte — audit externe F3) vit dans
-	// capture.ts `mergeBuildLog` : pur, donc testé directement.
-	try {
-		if (!isRegularFileSync(progressPath)) return; // M3: no write-through symlinks
-		if (fs.statSync(progressPath).size > 2 * 1024 * 1024) return; // M4: bounded read
-		const text = fs.readFileSync(progressPath, "utf8");
-		fs.writeFileSync(progressPath, mergeBuildLog(text, line, BUILD_LOG_MAX), "utf8");
-	} catch {
-		// the build log never breaks the session
-	}
-}
+// The build-log write lives in ./notes.ts (strict UTF-8 + atomic write,
+// symlink/size guards) around capture.ts's pure `mergeBuildLog`.
 
 export default function (pi: ExtensionAPI): void {
 	// ------------------------------------------------------------------
@@ -820,7 +790,7 @@ export default function (pi: ExtensionAPI): void {
 				if (sub === "dashboard") {
 					const url = await ensureDashboard(ctx);
 					if (!url) {
-						ctx.ui.notify("Dashboard could not start (no free port). Set dashboard.port in ~/.compagnon/config.json.", "error");
+						ctx.ui.notify("Dashboard could not start (no free port). Set dashboard.port in ~/.compagnon/pi/config.json.", "error");
 						return;
 					}
 					ctx.ui.notify(`Dashboard: ${url}`, "info");
@@ -877,27 +847,5 @@ export default function (pi: ExtensionAPI): void {
 	});
 }
 
-/**
- * Update (or insert, near the top) the `Learning mode:` line of profile.md
- * in place. Returns false on any failure — never throws into a command.
- */
-function setLearningModeLine(profilePath: string, mode: "active" | "paused"): boolean {
-	try {
-		if (!isRegularFileSync(profilePath)) return false; // M3: no write-through symlinks
-		if (fs.statSync(profilePath).size > 1024 * 1024) return false; // M4: bounded read
-		const text = fs.readFileSync(profilePath, "utf8");
-		const line = `Learning mode: ${mode}`;
-		const re = /^Learning mode:.*$/im;
-		if (re.test(text)) {
-			fs.writeFileSync(profilePath, text.replace(re, line), "utf8");
-			return true;
-		}
-		const lines = text.split("\n");
-		const insertAt = Math.min(lines.length, 3);
-		lines.splice(insertAt, 0, line, "");
-		fs.writeFileSync(profilePath, lines.join("\n"), "utf8");
-		return true;
-	} catch {
-		return false;
-	}
-}
+// The profile's `Learning mode:` write lives in ./notes.ts
+// (`setLearningModeLine`: strict UTF-8, atomic write, all lines replaced).

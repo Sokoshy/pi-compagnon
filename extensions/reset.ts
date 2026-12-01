@@ -20,7 +20,7 @@
  *   the first write, and a failed backup leaves the active notes untouched;
  * - each note is replaced by a rename of a fully written `.new-<name>` file
  *   (atomic per file); a partial failure reports the backup path;
- * - the global deck (`~/.compagnon/**`), other projects and any file that is
+ * - the global deck (`~/.compagnon/pi/**`), other projects and any file that is
  *   not one of the three notes are never touched, and symlinks are never
  *   followed.
  *

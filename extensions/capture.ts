@@ -324,11 +324,14 @@ export function captureNote(mutations: TurnMutation[], now: number = Date.now())
  * entrées, les plus récentes). Le titre doit être une LIGNE EXACTE : un
  * « ## Build logs » ou « ## Build log archive » de l'apprenant n'est ni
  * renommé ni vidé — sans ligne exacte, la section est ajoutée en fin de
- * fichier. Pure : aucun fs, directement testable.
+ * fichier. La section s'arrête au prochain titre : les sections suivantes
+ * (ex. « ## Pending decision ») sont réattachées intactes. Pure : aucun fs,
+ * directement testable.
  */
 export function mergeBuildLog(text: string, line: string, max: number): string {
 	const section = "## Build log";
 	const entry = `- ${line}`;
+	const limit = Number.isFinite(max) ? Math.max(1, Math.floor(max)) : 1;
 	const lines = text.split("\n");
 	let at = -1;
 	for (let i = lines.length - 1; i >= 0; i -= 1) {
@@ -338,10 +341,19 @@ export function mergeBuildLog(text: string, line: string, max: number): string {
 		}
 	}
 	if (at >= 0) {
+		let end = lines.length;
+		for (let i = at + 1; i < lines.length; i += 1) {
+			if (/^#{1,6}\s/.test(lines[i])) {
+				end = i;
+				break;
+			}
+		}
 		const before = lines.slice(0, at);
-		const oldBullets = lines.slice(at + 1).filter((l) => l.startsWith("- "));
-		const kept = [...oldBullets, entry].slice(-max);
-		return `${before.join("\n").replace(/\s+$/, "")}\n\n${section}\n\n${kept.join("\n")}\n`;
+		const oldBullets = lines.slice(at + 1, end).filter((l) => l.startsWith("- "));
+		const kept = [...oldBullets, entry].slice(-limit);
+		const head = `${before.join("\n").replace(/\s+$/, "")}\n\n${section}\n\n${kept.join("\n")}`;
+		const tail = lines.slice(end).join("\n").replace(/\s+$/, "");
+		return tail === "" ? `${head}\n` : `${head}\n\n${tail}\n`;
 	}
 	return `${text.replace(/\s*$/, "")}\n\n${section}\n\n${entry}\n`;
 }

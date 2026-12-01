@@ -31,7 +31,7 @@ same grades, same SM-2 engine as the dashboard.
 
 ## 2. Read the deck — the source of truth
 
-The global deck is `~/.compagnon/deck.json`: one deck shared by every project.
+The global deck is `~/.compagnon/pi/deck.json`: one deck shared by every project.
 Read it with `read`.
 
 - Never rely on the conversation or on your memory of card state: the
@@ -99,7 +99,7 @@ Then the next card, one at a time: never two fronts, never a batch, never a
 
 ## Tools
 
-- `read` — `~/.compagnon/deck.json` (no `cat`, no shell to read files).
+- `read` — `~/.compagnon/pi/deck.json` (no `cat`, no shell to read files).
 - `bash` — the clock only (`date +%s%3N`), nothing else.
 - `compagnon_answer` — grade the answer (`card_id` + `grade`).
 - `/compagnon status` — live dashboard URL, mode and level (information only).

@@ -68,7 +68,7 @@ function tempDeck(t: TestContext): string {
   return dir;
 }
 
-/** Fresh temp `$HOME` (os.homedir() honours it on POSIX), restored after. */
+/** Fresh temp `$HOME` (config.ts's homeDir() honours it), restored after. */
 function tempHome(t: TestContext): string {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "compagnon-capture-home-")));
   const previous = process.env.HOME;
@@ -447,7 +447,7 @@ test("captureNote: three distinct paths at most, count is the mutation count", (
 
 test("restore: shaky concepts come from concepts.json, max 5, worst first", (t) => {
   const home = tempHome(t);
-  const globalDir = path.join(home, ".compagnon");
+  const globalDir = path.join(home, ".compagnon", "pi");
   fs.mkdirSync(globalDir, { recursive: true });
   fs.writeFileSync(
     conceptsFilePath(globalDir),
@@ -476,7 +476,7 @@ test("restore: shaky concepts come from concepts.json, max 5, worst first", (t) 
 
 test("restore: an absent concepts.json is derived from the deck", (t) => {
   const home = tempHome(t);
-  const globalDir = path.join(home, ".compagnon");
+  const globalDir = path.join(home, ".compagnon", "pi");
   const lesson = createLesson(globalDir, { title: "Rate limits" }, "/tmp/project");
   const { quizzes } = addItems(globalDir, {
     lesson_id: lesson.id,
@@ -501,7 +501,7 @@ test("restore: an absent concepts.json is derived from the deck", (t) => {
 
 test("restore: no shaky concept, no line — and a corrupt file is fail-open", (t) => {
   const home = tempHome(t);
-  const globalDir = path.join(home, ".compagnon");
+  const globalDir = path.join(home, ".compagnon", "pi");
   fs.mkdirSync(globalDir, { recursive: true });
   fs.writeFileSync(
     conceptsFilePath(globalDir),
@@ -522,7 +522,7 @@ test("restore: no shaky concept, no line — and a corrupt file is fail-open", (
 
 test("restore: the shaky list is injectable, so the builder stays deterministic", (t) => {
   const home = tempHome(t);
-  const globalDir = path.join(home, ".compagnon");
+  const globalDir = path.join(home, ".compagnon", "pi");
   fs.mkdirSync(globalDir, { recursive: true });
   fs.writeFileSync(conceptsFilePath(globalDir), JSON.stringify({ disk_one: { level: "shaky", firstTry: 0.2 } }));
 
@@ -580,4 +580,45 @@ test("audit F3: archive nommée « ## Build log archive » intacte", () => {
 	const out = mergeBuildLog(text, "new line", 30);
 	assert.ok(out.includes("## Build log archive"), "archive conservée");
 	assert.ok(out.includes("Old mechanical lines."), "contenu de l'archive conservé");
+});
+
+test("audit F3: les sections APRÈS « ## Build log » survivent à un append", () => {
+	const text =
+		"# Progress\n" +
+		"\n" +
+		"## Build log\n" +
+		"\n" +
+		"- 2026-01-01 built a\n" +
+		"\n" +
+		"## Pending decision\n" +
+		"\n" +
+		"Which DB? Options considered:\n" +
+		"- Postgres\n" +
+		"- SQLite\n" +
+		"\n" +
+		"## Notes\n" +
+		"\n" +
+		"Prose I care about, with a bullet:\n" +
+		"- not a build entry\n";
+	const out = mergeBuildLog(text, "2026-01-02 built b", 30);
+
+	// The append stays inside the section: the newest entry lands last.
+	assert.ok(out.includes("## Build log\n\n- 2026-01-01 built a\n- 2026-01-02 built b"), "fusion dans la section");
+
+	// The section stops at the next heading: everything after is reattached intact.
+	const pendingAt = out.indexOf("## Pending decision");
+	const buildAt = out.indexOf("## Build log");
+	assert.ok(pendingAt > buildAt, "« ## Pending decision » survit");
+	assert.ok(out.includes("Which DB? Options considered:"), "la prose de la décision survit");
+	assert.ok(out.includes("- Postgres\n- SQLite"), "les puces de la décision survivent");
+	assert.ok(out.includes("## Notes"), "« ## Notes » survit");
+	assert.ok(out.includes("Prose I care about, with a bullet:\n- not a build entry"), "prose et puces de « ## Notes » intactes");
+
+	// A build bullet is never stolen from a later section, and the learner's
+	// bullets there are not merged into the build log.
+	const bullets = out.split("\n").filter((l) => l.startsWith("- "));
+	assert.ok(bullets.includes("- 2026-01-01 built a"));
+	assert.ok(bullets.includes("- 2026-01-02 built b"));
+	assert.ok(bullets.includes("- Postgres"));
+	assert.ok(bullets.includes("- not a build entry"));
 });

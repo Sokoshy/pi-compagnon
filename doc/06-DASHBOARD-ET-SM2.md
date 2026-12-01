@@ -20,7 +20,7 @@
 
 **Invariants (tests obligatoires)** : grading **côté serveur** ; la réponse correcte **n'est jamais envoyée avant** la réponse de l'utilisateur ; « Questions the user hasn't answered yet stay open » ; la session n'attend jamais une réponse dashboard (couper le navigateur en milieu de leçon → le build continue, le recap rend le score partiel).
 
-## Deck SM-2 global (`~/.compagnon/deck.json`)
+## Deck SM-2 global (`~/.compagnon/pi/deck.json`)
 
 - **Global** : cartes, quiz, tags et stats agnostiques du projet ; les leçons portent `project` = basename(cwd). Cross-projets par construction.
 - Carte : `{ id, front, back, tags[], ease: 2.5, interval, due, lapses, firstTry }`.

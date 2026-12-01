@@ -14,7 +14,7 @@
 | **5** | Rien (questions, review, hints) | Tout | Design + drills (`/compagnon review`) | Philosophie « chiron » |
 
 Règles :
-- Persisté dans `~/.compagnon/config.json` ; changement via `/compagnon level N` ou en chat.
+- Persisté dans `~/.compagnon/pi/config.json` ; changement via `/compagnon level N` ou en chat.
 - Au niveau ≥ 3, le gate (si on) bloque aussi **l'écriture par l'IA** des parties réservées à l'humain (shape-check simple : gros blocs ajouts dans un corps de fonction → deny avec raison + hint ladder L0–L4 à la demande).
 - Niveau 0 ⇔ `mode off` (cohérence garantie : `level 0` met mode off ; `mode off` met level 0 ; sans casser pause/resume du skill).
 
@@ -26,7 +26,7 @@ Règles :
 |---|---|
 | Ce qui est bloqué | Tous les tools d'écriture : `write`, `edit`, `replace`, `replace_match`, `insert`, `copy`, `move`, `undo_last_change`, `powershell`, et bash mutantes (`rm`, `mv`, `cp`, `>`, `tee`, `sed -i`, `ln`, `git commit|push|checkout`, tar/unzip/gzip -d, npm/apt install, ssh, interprètes `-e`/`-i`, `$'…'`, wrappers `timeout`/`busybox`/`env`/`sh -c`…), quand aucune approbation active. Hard links (nlink > 1) non exemptés ; `source`/`.` toléré (pi prépend `source ~/.profile`) |
 | Ce qui passe toujours | `read`, `grep`, `find`, `ls`, bash lecture seule, tests, git status/diff/log |
-| Exemptions de chemins | `.compagnon/**` (notes), `~/.compagnon/**` (deck/config/concepts), fichiers du package |
+| Exemptions de chemins | `.compagnon/**` (notes), `~/.compagnon/pi/**` (deck/config/concepts du harnais), fichiers du package |
 | Budget | Une approbation « Implement this step » = **10 mutations** max ; épuisé → re-bloqué, checkpoint suivant requis (le builder consomme son propre budget, pas celui du principal) |
 | Approbation perdue | Restart / nouvelle session → plus d'approbation → checkpoint re-présenté (« restarting is not approval ») |
 | Échappatoires | `/compagnon ship [min] <raison>` (raison obligatoire, jamais questionnée, re-armement auto) ; `/compagnon gate off` ; deny qui cite toujours les échappatoires dans sa raison |

@@ -1,8 +1,15 @@
 /**
  * Global settings persistence for pi-compagnon — a pure module.
  *
- * Owns `~/.compagnon/config.json`: defaults, tolerant load, atomic save.
+ * Owns `~/.compagnon/pi/config.json`: defaults, tolerant load, atomic save.
  * Shared by the gate, the dial and the mode commands (tasks/decisions.md D13).
+ *
+ * Harness isolation: global state lives in a per-harness directory
+ * (`~/.compagnon/pi/` for pi, `~/.compagnon/opencode/` for OpenCode) so two
+ * harnesses never fight over one deck. The project `.compagnon/` stays
+ * shared: same learner, one harness at a time. `migrateLegacyGlobalDir()`
+ * copies `config.json`/`deck.json`/`concepts.json` once from the legacy
+ * `~/.compagnon/` (never deleted, marker file `.migrated-pi`).
  *
  * Contract: README §Configuration, doc/03 §Deux emplacements,
  * doc/05-DIAL-ET-GATE.md (defaults), doc/06 (dashboard port).
@@ -16,8 +23,18 @@ import path from "node:path";
 
 /** `~/.compagnon/` global directory name (cross-project state). */
 export const LEARN_BUILD_DIR_NAME = ".compagnon";
-/** Settings file inside the global directory. */
+/**
+ * Per-harness sub-directory inside the global directory: pi owns `pi/`
+ * (`~/.compagnon/pi/`), OpenCode owns `opencode/`. Isolates the shared legacy
+ * root so two harnesses never write the same files.
+ */
+export const HOST_DIR_NAME = "pi";
+/** Settings file inside the host directory. */
 export const CONFIG_FILE_NAME = "config.json";
+/** Marker written into the legacy `~/.compagnon/` once migration has run. */
+export const MIGRATION_MARKER_NAME = ".migrated-pi";
+/** State files copied by the one-time legacy migration (host dir names). */
+const MIGRATABLE_FILE_NAMES = ["config.json", "deck.json", "concepts.json"] as const;
 
 export type CompagnonGate = "on" | "off";
 export type CompagnonMode = "sidecar" | "inline" | "light" | "off";
@@ -50,14 +67,93 @@ const GATES: readonly CompagnonGate[] = ["on", "off"];
 const MODES: readonly CompagnonMode[] = ["sidecar", "inline", "light", "off"];
 const BUILDERS: readonly CompagnonBuilder[] = ["auto", "hc", "subagent"];
 
-/** `~/.compagnon` (dirname only; the directory may not exist yet). */
-export function compagnonDir(): string {
-  return path.join(os.homedir(), LEARN_BUILD_DIR_NAME);
+/**
+ * User home directory: `process.env.HOME` first on POSIX. Node's
+ * `os.homedir()` follows a live `$HOME`, but Bun resolves it once at startup,
+ * so the explicit read keeps the tests (and `HOME=` overrides) working on
+ * both runtimes.
+ */
+function homeDir(): string {
+  if (process.platform !== "win32") {
+    const envHome = process.env.HOME;
+    if (typeof envHome === "string" && envHome.trim() !== "") return envHome;
+  }
+  return os.homedir();
 }
 
-/** Settings file path (`~/.compagnon/config.json`). */
+/** `~/.compagnon/pi` — pi's global directory (dirname only; may not exist yet). */
+export function compagnonDir(): string {
+  return path.join(homeDir(), LEARN_BUILD_DIR_NAME, HOST_DIR_NAME);
+}
+
+/** Legacy global directory `~/.compagnon` (pre-isolation layout; never deleted). */
+export function legacyCompagnonDir(): string {
+  return path.join(homeDir(), LEARN_BUILD_DIR_NAME);
+}
+
+/** Settings file path (`~/.compagnon/pi/config.json`). */
 export function configFilePath(): string {
   return path.join(compagnonDir(), CONFIG_FILE_NAME);
+}
+
+/**
+ * One-time migration from the legacy `~/.compagnon/` to this harness's
+ * `~/.compagnon/pi/`: copy `config.json`, `deck.json` and `concepts.json`
+ * when the host directory does not exist yet and no marker file is present.
+ *
+ * The copies are staged in a temp directory renamed into place, so the host
+ * directory appears with all its files at once or not at all. The legacy
+ * directory is NEVER deleted nor modified beyond the marker, and any failure
+ * is swallowed (fail-open): learning must never prevent a session from
+ * starting — the next start simply retries. Never throws.
+ */
+export function migrateLegacyGlobalDir(): void {
+  try {
+    const host = compagnonDir();
+    const legacy = legacyCompagnonDir();
+    if (fs.existsSync(host) || !fs.existsSync(legacy)) return;
+    if (fs.existsSync(path.join(legacy, MIGRATION_MARKER_NAME))) return;
+    // Stage beside the host directory (same filesystem → rename is atomic).
+    const staging = path.join(
+      path.dirname(host),
+      `.${HOST_DIR_NAME}.migrate.${process.pid}.${Date.now()}.tmp`,
+    );
+    let staged = false;
+    try {
+      fs.mkdirSync(staging, { recursive: true });
+      staged = true;
+      for (const name of MIGRATABLE_FILE_NAMES) {
+        let data: Buffer;
+        try {
+          data = fs.readFileSync(path.join(legacy, name));
+        } catch {
+          continue; // absent legacy file → nothing to copy
+        }
+        const fd = fs.openSync(path.join(staging, name), "w", 0o600);
+        try {
+          fs.writeFileSync(fd, data);
+          fs.fsyncSync(fd); // a crash never leaves a half-written copy
+        } finally {
+          fs.closeSync(fd);
+        }
+      }
+      // Another process may have migrated meanwhile: never overwrite it.
+      if (fs.existsSync(host)) return;
+      fs.renameSync(staging, host);
+      staged = false;
+    } finally {
+      if (staged) {
+        try {
+          fs.rmSync(staging, { recursive: true, force: true });
+        } catch {
+          /* best effort: an empty staging directory is harmless */
+        }
+      }
+    }
+    fs.writeFileSync(path.join(legacy, MIGRATION_MARKER_NAME), `${new Date().toISOString()}\n`, { mode: 0o600 });
+  } catch {
+    // fail-open: defaults carry the session; the next start retries
+  }
 }
 
 /** Engine defaults; a fresh install needs no config file at all. */
@@ -112,8 +208,9 @@ export function normalizeConfig(raw: unknown): CompagnonConfig {
   };
 }
 
-/** Settings from disk; absent, unreadable, corrupt or partial → defaults. */
+/** Settings from disk (after the one-time legacy migration); absent, unreadable, corrupt or partial → defaults. */
 export function loadConfig(): CompagnonConfig {
+  migrateLegacyGlobalDir();
   try {
     const text = fs.readFileSync(configFilePath(), "utf8");
     return normalizeConfig(JSON.parse(text));
