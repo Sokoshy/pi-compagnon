@@ -4,7 +4,7 @@
 > The AI writes the code; you design, decide and validate. Never the other way around.
 
 > **Status: v0.1 shipped** — all phases delivered (skill, extension, dashboard, builder, non-software
-> domains), 191 tests green, real E2E. Docs: [`doc/`](doc/) (French) ·
+> domains), 192 tests green, real E2E. Docs: [`doc/`](doc/) (French) ·
 > [README en français](README.fr.md)
 
 ---
@@ -122,11 +122,13 @@ phrase"). **The session never waits for a quiz answer.**
 | Where | What |
 |---|---|
 | `<project>/.compagnon/` | `profile.md`, `progress.md` (decisions + pending), `project-map.md`, `backups/` — **shared**, same learner |
-| `~/.compagnon/pi/` | `deck.json` (**global** SM-2 deck across projects), `concepts.json` (derived levels), `config.json` |
+| `~/.compagnon/pi/` | `learner.md` (**global** learner profile, reused across projects), `deck.json` (**global** SM-2 deck across projects), `concepts.json` (derived levels), `config.json` |
 
 Global state is per-harness (`pi/` here, `opencode/` for the OpenCode twin) so two harnesses never
 fight over one deck. On first start, `config.json`/`deck.json`/`concepts.json` migrate once from the
 legacy `~/.compagnon/` (left intact, marked `.migrated-pi`); the project `.compagnon/` stays shared.
+The global `learner.md` (experience, overall goal, preferences) is reused by every project; the
+project `profile.md` stays local and overrides those preferences per project.
 
 ## Portability
 

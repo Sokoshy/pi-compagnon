@@ -55,12 +55,24 @@ Test one level at a time with `fffind` for the files you need
 directories. Stop at the first candidate you find, even if it turns out to be
 incomplete or unreadable.
 
+Two profiles coexist. The global one, `learner.md`, lives in the harness-wide
+directory (`~/.compagnon/pi/learner.md`; the restore message names the exact
+path when the extension is loaded) and carries the experience, the overall
+goal and the preferences shared by every project of this harness. The project
+one is the project `.compagnon/profile.md`, discovered above. Read the global
+profile first when it exists: the project profile's situation, stack and project goal
+always win for this project, and its own preference lines override the global
+ones.
+
 ## Resume, or start onboarding
 
 Nothing restores automatically in this phase: there is no session hook, so a fresh
 session does not reload the notes by itself. Restoration happens when this skill is
 invoked.
 
+- Read the global `learner.md` first when it exists (see Locate state): the
+  experience, the overall goal and the preferences it carries apply here,
+  except where the project profile overrides them.
 - If `profile.md` exists, read it, `project-map.md`, and `domain-map.md` when it
   exists. When the profile's `Domain` is anything other than `software
   development` (a missing line means `software development`), read
@@ -78,8 +90,10 @@ invoked.
 - If onboarding is incomplete, ask only the unanswered questions.
 - Missing companion files can be recreated from evidence; never invent learning
   history or overwrite existing notes.
-- If no profile exists, read [onboarding.md](onboarding.md) and run onboarding.
-  Use [state-templates.md](state-templates.md) when creating state.
+- If no profile exists, read [onboarding.md](onboarding.md) and run onboarding:
+  the global step first (`learner.md`, once per harness), then the project
+  step (`.compagnon/profile.md`). Use [state-templates.md](state-templates.md)
+  when creating state.
 
 Invoking `/skill:compagnon` again resets nothing: it resumes. If context was
 compacted and you are unsure whether a decision is pending, re-read `progress.md`

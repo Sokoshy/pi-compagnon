@@ -66,7 +66,12 @@ export interface ResetResult {
  * skills/compagnon/state-templates.md): learning stays active, onboarding
  * restarts from scratch (`Onboarding: incomplete` + `Onboarding reset: pending`
  * + the remaining-questions line the restore step reads), and no event of the
- * previous life survives. A new object on every call: callers may mutate it.
+ * previous life survives. A reset is PROJECT-only: the remaining questions are
+ * the project ones (situation, stack familiarity, project goal, domain) — the
+ * global experience, overall goal and preferences live in the harness-wide
+ * `learner.md` (config.ts `learnerProfilePath()`), which this flow never
+ * touches, so they are re-read, never re-asked. A new object on every call:
+ * callers may mutate it.
  */
 export function freshTemplates(): Record<string, string> {
   return {
@@ -77,7 +82,7 @@ export function freshTemplates(): Record<string, string> {
       "Onboarding: incomplete",
       "Onboarding reset: pending",
       "",
-      "Remaining onboarding: project situation, programming experience, stack familiarity, goals, and preferences.",
+      "Remaining onboarding: project situation, stack familiarity, project goal, and domain.",
       "",
     ].join("\n"),
     "progress.md": "# Learning Progress\n\nNo learning events recorded yet.\n",

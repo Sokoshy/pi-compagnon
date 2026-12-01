@@ -1,13 +1,38 @@
 # Local state templates
 
-Create only these three files — plus `domain-map.md`, and only for a
-non-software `Domain` — in the chosen project's `.compagnon/`, or its existing
-legacy `.sensible-vibes/` when resuming. Use the directory selected by SKILL.md.
-Replace bracketed values with actual evidence or "Not specified." Keep the two
-status lines unformatted and near the top; the restore step reads them.
-Do not replace existing state with a fresh template.
+Create the global `learner.md` in the harness directory (`~/.compagnon/pi/`),
+never inside `.compagnon/`. In the chosen project's `.compagnon/` (or its
+existing legacy `.sensible-vibes/` when resuming), create only the three files
+below — plus `domain-map.md`, and only for a non-software `Domain`. Use the
+directory selected by SKILL.md. Replace bracketed values with actual evidence
+or "Not specified." Keep the two status lines unformatted and near the top;
+the restore step reads them. Do not replace existing state with a fresh
+template.
 
-## profile.md
+## learner.md (global)
+
+One file per harness, reused by every project. It carries what does not belong
+to a single project: the experience, the overall goal and the preferences.
+Write it from the global step of onboarding.md, update it in place, and never
+create it inside `.compagnon/`. The project reset flow replaces the three
+project notes only — it never touches this file.
+
+```markdown
+# Learner Profile (global)
+
+Experience: [Beginner / Intermediate / Advanced, or Not specified]
+Primary goal: [overall learning goal]
+
+## Preferences
+Checkpoint frequency: Normal
+Question style: Open-ended
+Implementation style: AI writes code
+```
+
+The project `profile.md` may override the three preference lines for one
+project; everything else here applies as-is everywhere.
+
+## profile.md (project)
 
 ```markdown
 # Learner Profile
@@ -21,19 +46,19 @@ Building: [project purpose]
 Codebase familiarity: [answer]
 Learning scope: [entire system / parts we touch / mixed]
 
-## Experience
-Overall programming: [Beginner / Intermediate / Advanced, or Not specified]
+## Stack
 Stack familiarity: [per-technology levels if given; otherwise Not specified]
 
-## Goals
-Primary: [answer]
-Capability goal: [optional answer]
+## Goal
+Project goal: [optional answer]
 
 ## Preferences
 Domain: software development
-Checkpoint frequency: Normal
-Question style: Open-ended
-Implementation style: AI writes code
+<!-- Override lines: write them ONLY if the learner customized the
+     preferences for this project; otherwise the global learner.md applies. -->
+<!-- Checkpoint frequency: Normal -->
+<!-- Question style: Open-ended -->
+<!-- Implementation style: AI writes code -->
 
 ## Strong Concepts
 No demonstrated understanding recorded yet.

@@ -18,10 +18,37 @@ chat.
 Briefly explain: learning comes first. Ask for their approach, then give feedback,
 explain unfamiliar concepts, and ask follow-ups where needed. Their reasoning shapes
 the design; AI writes the agreed implementation. Suggestions aren't an automatic next
-step. Notes live in `.compagnon/`. Recommend ignoring that directory in Git. Don't
+step. Project notes live in `.compagnon/`; the global profile lives in
+`~/.compagnon/pi/learner.md`. Recommend ignoring those directories in Git. Don't
 change `.gitignore` unless requested; announce the edit first if they ask for it.
 
-## Project
+Onboarding runs in two steps: the global profile once per harness, then the
+project profile in `.compagnon/`. Never re-ask a global question inside the
+project step, and never copy global answers into the project profile.
+
+## Global profile (once per harness)
+
+If `learner.md` is missing, create it once with the template in
+state-templates.md, asking only what is unknown, one question at a time:
+
+- Global experience: Beginner / Intermediate / Advanced.
+- Overall goal: free text — e.g. "learn JS by working through Full Stack Open".
+- Preferences, one question with two options:
+  - `1. Use defaults` — Normal checkpoints, open-ended questions, AI writes code.
+  - `2. Customize` — Adjust checkpoint frequency (Light / Normal / Frequent),
+    question style (Open-ended / Multiple choice / Mixed), and coding
+    preference (AI writes / A mix / More hands-on), each as a separate question.
+
+If the project `profile.md` already carries these fields (an older
+single-profile layout), reuse its experience, goal and preference lines to seed
+`learner.md` without re-asking them, then remove the duplicated global fields
+from the project profile (keep the project situation, stack, domain, optional
+project goal and any project-specific overrides) so `learner.md` is the single
+source for global values. If they want to skip, mark unknown answers
+`Not specified` and keep going. When `learner.md` already exists, never re-run
+this step — read it and move on to the project step.
+
+## Project profile
 
 Unless already answered, first ask "What are we doing?" with these options:
 `1. New project`, `2. Existing repo`, `3. Known project`. Don't infer the answer
@@ -37,38 +64,26 @@ from an empty folder. Wait for each answer before the next question.
 - **Known:** Ask architecture familiarity if unknown. Inspect enough to maintain the
   map, without unnecessary introductory teaching.
 
-## Learner
+Then the remaining project-only questions, each only if unknown: the stack and
+its familiarity (per-technology details accepted in free text; defer while no
+stack is chosen), and an optional project goal — for a beginner starting a new
+project you may default it to understanding this project end to end; skip the
+question when the overall goal in `learner.md` already covers this project. Do
+not re-ask the global experience or the overall goal here.
 
-Ask only what's unknown, one question at a time:
+If they customize preferences for this project, write the overriding
+`Checkpoint frequency`, `Question style` and `Implementation style` lines into
+the project `profile.md`; otherwise do not write those lines — the global ones
+apply unchanged.
 
-- Programming experience: Beginner / Intermediate / Advanced.
-- Stack familiarity: Beginner / Intermediate / Advanced. Defer if
-  there is no chosen stack; accept per-technology details in free text.
-  Existing levels remain valid: New means Beginner; Some experience or Comfortable
-  mean Intermediate. Don't repeat onboarding just to update a label.
-- Goal: for a beginner starting a new project, default to understanding the project
-  end to end unless they already gave another goal. Say "I'll guide you through
-  how this project works end to end as we build it." Record this as a default;
-  don't ask them to define a learning or capability goal. They can change it later.
-  For other learners, ask about their learning focus only if it isn't already clear.
-- Preferences, one question with two options:
-  - `1. Use defaults` — Reason through each meaningful decision first; AI writes code.
-  - `2. Customize` — Adjust frequency, question style, or who writes the code.
-
-Defaults means Normal checkpoints and open-ended reasoning; finish setup immediately.
-Customize asks frequency (Light / Normal / Frequent), reasoning style (Open-ended /
-Multiple choice / Mixed), and coding preference (AI writes / A mix / More hands-on),
-each as a separate question. Reasoning style doesn't change setup choices. A
-longer-term capability goal is optional; don't add a separate question if their goal
-already covers it.
-
-One optional question comes after the preferences step — and after the style
-questions when they customize: "What are you building in? — e.g. fiction writing,
-music, software". Ask it as free text, never as a picker and never as a blocker:
-accept any wording, and use `software development` when they skip it or when
-"Building:" already says it unmistakably (a novel, an album, a roguelike). Save the
-answer as the `Domain` line of `profile.md`; they can change it later in chat.
-When the answer is not software development, read the package's
+`Domain` is a project-level line naming what they are building in —
+`software development` by default for software, or their own words (`fiction
+writing`, `music`, a board game); it drives the vocabulary, not the learning
+subject. Ask it as free text, never as a picker and never as a blocker: accept
+any wording, and use `software development` when they skip it or when
+`Building:` already says it unmistakably (a novel, an album, a roguelike). Save
+the answer as the `Domain` line of the project `profile.md`; they can change it
+later in chat. When the answer is not software development, read the package's
 `../../reference/domain-lexicon.md` before the first checkpoint and create
 `domain-map.md` as described in state-templates.md. The checkpoint names, the
 `compagnon_question` contract, the gate and the validation loop stay as they are.
@@ -77,6 +92,6 @@ If they want to skip setup, use defaults, mark unknown answers `Not specified`, 
 proceed. Create `.compagnon/` if it doesn't exist yet (at the Git root, or the current
 directory without Git), save the known answers there with state-templates.md, and keep
 `Onboarding: incomplete` plus a short Remaining onboarding list between turns. Mark
-complete when ready.
-Self-reported experience isn't demonstrated understanding. Summarize preferences
-in one sentence, then begin the build task with the learning loop in behavior.md.
+complete when ready. Self-reported experience isn't demonstrated understanding.
+Summarize preferences in one sentence, then begin the build task with the learning
+loop in behavior.md.

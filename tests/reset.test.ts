@@ -124,6 +124,16 @@ test("freshTemplates: the three notes, onboarding pending, nothing personal left
   assert.match(profile, /^Onboarding: incomplete$/m);
   assert.match(profile, /^Onboarding reset: pending$/m);
   assert.match(profile, /^Remaining onboarding: /m);
+  // Global-learner profile: the remaining questions are PROJECT-only — the
+  // global experience, overall goal and preferences live in
+  // ~/.compagnon/pi/learner.md, which a project reset never touches.
+  const remaining = (/^Remaining onboarding: (.*)$/m.exec(profile) ?? ["", ""])[1];
+  assert.ok(remaining.includes("situation"), "situation is a project question");
+  assert.ok(remaining.includes("stack familiarity"), "stack familiarity is a project question");
+  assert.ok(remaining.includes("project goal"), "project goal is a project question");
+  assert.ok(remaining.includes("domain"), "domain is a project question");
+  assert.ok(!remaining.includes("programming experience"), "no global experience question");
+  assert.ok(!remaining.includes("preferences"), "no global preferences question");
   assert.doesNotMatch(profile, /Advanced|Beginner|Intermediate/);
   assert.match(templates["progress.md"] as string, /No learning events recorded yet/);
   assert.match(templates["project-map.md"] as string, /Not mapped yet/);

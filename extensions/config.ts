@@ -97,6 +97,15 @@ export function configFilePath(): string {
 }
 
 /**
+ * Global learner profile (`~/.compagnon/pi/learner.md`): the harness-wide
+ * experience, overall goal and preferences, reused by every project. The
+ * project `.compagnon/profile.md` overrides its preferences per project.
+ */
+export function learnerProfilePath(): string {
+  return path.join(compagnonDir(), "learner.md");
+}
+
+/**
  * One-time migration from the legacy `~/.compagnon/` to this harness's
  * `~/.compagnon/pi/`: copy `config.json`, `deck.json` and `concepts.json`
  * once, when no marker file is present.

@@ -550,6 +550,32 @@ test("restore: no global directory at all is an empty shaky list, not an error",
   assert.ok(message.includes("/pkg/skills/compagnon/SKILL.md"));
 });
 
+test("restore: the message names the global learner profile with its path", (t) => {
+  const home = tempHome(t);
+  const message = buildRestoreMessage("/proj/.compagnon", SKILL_DIR);
+  const learner = path.join(home, ".compagnon", "pi", "learner.md");
+  assert.ok(
+    message.includes(`Global learner profile: ${learner}`),
+    "the global profile is a pointer with its exact harness path",
+  );
+  assert.ok(
+    message.includes("read it first"),
+    "the instruction says to read the global profile first",
+  );
+  assert.ok(
+    message.includes("experience, overall goal and preferences"),
+    "the sentence says what the file carries",
+  );
+  assert.ok(
+    message.includes("the project profile can override those preferences"),
+    "the project profile can override the global preferences",
+  );
+  // The project pointers survive the new global block, including this phrase
+  // the phase-1 tests rely on.
+  assert.ok(message.includes("State directory: /proj/.compagnon"));
+  assert.ok(message.includes("Read profile.md and project-map.md there."));
+});
+
 // ---------------------------------------------------------------------------
 // Audit externe F3 : le titre « ## Build log » doit être une ligne exacte.
 // Un « ## Build logs » / « ## Build log archive » de l'apprenant n'est ni

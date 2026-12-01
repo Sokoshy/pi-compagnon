@@ -31,7 +31,7 @@
 import fs from "node:fs";
 
 import { conceptsFilePath, deriveConcepts, loadDeck } from "./deck.ts";
-import { compagnonDir } from "./config.ts";
+import { compagnonDir, learnerProfilePath } from "./config.ts";
 
 /** `customType` used for the invisible restore message (doc/03, doc/09). */
 export const RESTORE_CUSTOM_TYPE = "compagnon-restore";
@@ -139,7 +139,10 @@ export function shakyConceptsLine(shaky: readonly string[]): string {
  * `readShakyConcepts()`, i.e. `~/.compagnon/pi/concepts.json`). The text only
  * tells the model which files to read and how to treat them — it never quotes
  * the learner's notes, so a paused or pending state cannot leak content into
- * context, and a long history cannot grow the message.
+ * context, and a long history cannot grow the message. The global learner
+ * profile (`learnerProfilePath()`) is named as a pointer too, with the
+ * instruction to read it first: experience, overall goal and preferences live
+ * there, and the project profile overrides its preferences.
  */
 export function buildRestoreMessage(
   stateDir: string,
@@ -154,6 +157,10 @@ export function buildRestoreMessage(
     "pi-compagnon is active for this project. Before responding or coding, " +
     "read the Learn guide and the behavior instructions it references " +
     `(SKILL.md links behavior.md):\n${guide}\n\n` +
+    `Global learner profile: ${learnerProfilePath()}\n` +
+    "When that file exists, read it first: it holds the learner's " +
+    "experience, overall goal and preferences, shared by every project of " +
+    "this harness; the project profile can override those preferences.\n\n" +
     `State directory: ${state}\n` +
     "Read profile.md and project-map.md there. Search the entire progress.md " +
     "for pending decisions, then read their complete sections and the topics " +

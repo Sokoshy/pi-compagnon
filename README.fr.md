@@ -4,7 +4,7 @@
 > L'IA écrit le code ; toi tu conçois, tu décides et tu valides. Jamais l'inverse.
 
 > **Statut : v0.1 implémentée** — toutes les phases livrées (skill, extension, dashboard, builder,
-> domaines hors-dev), 191 tests verts, E2E réels. Documentation : [`doc/`](doc/) ·
+> domaines hors-dev), 192 tests verts, E2E réels. Documentation : [`doc/`](doc/) ·
 > Phases : [`doc/10-PHASES-ET-CRITERES.md`](doc/10-PHASES-ET-CRITERES.md) ·
 > [English README](README.md)
 ---
@@ -108,12 +108,14 @@ Auto-open 1×/session (`dashboard.autoOpen`, défaut true) + lien permanent dans
 | Où | Quoi |
 |---|---|
 | `<projet>/.compagnon/` | `profile.md`, `progress.md` (décisions + pending), `project-map.md`, `backups/` — **partagé**, même apprenant |
-| `~/.compagnon/pi/` | `deck.json` (deck SM-2 **global** cross-projets), `concepts.json` (niveaux dérivés), `config.json` |
+| `~/.compagnon/pi/` | `learner.md` (profil apprenant **global**, réutilisé cross-projets), `deck.json` (deck SM-2 **global** cross-projets), `concepts.json` (niveaux dérivés), `config.json` |
 
 L'état global est par harnais (`pi/` ici, `opencode/` pour le jumeau OpenCode) : deux harnais ne se
 marchent jamais dessus. Au premier démarrage, `config.json`/`deck.json`/`concepts.json` migrent une
 seule fois depuis l'ancien `~/.compagnon/` (laissé intact, marqué `.migrated-pi`) ; le `.compagnon/`
-du projet reste partagé.
+du projet reste partagé. Le `learner.md` global (expérience, objectif global, préférences) est
+réutilisé par tous les projets ; le `profile.md` projet reste local et surcharge ces préférences
+par projet.
 
 ## Portabilité
 

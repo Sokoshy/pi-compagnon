@@ -7,15 +7,26 @@
 | Emplacement | Contenu | Portée |
 |---|---|---|
 | `<projet>/.compagnon/` | `profile.md`, `progress.md`, `project-map.md`, `backups/` | Par projet |
-| `~/.compagnon/pi/` | `deck.json`, `concepts.json`, `config.json` | **Global (cross-projets, par harnais)** |
+| `~/.compagnon/pi/` | `learner.md` (profil global), `deck.json`, `concepts.json`, `config.json` | **Global (cross-projets, par harnais)** |
 
 L'état global vit dans un sous-dossier par harnais (`pi/` ici, `opencode/` pour OpenCode) : deux
 harnais ne partagent plus les mêmes fichiers. Au premier démarrage, `config.json`/`deck.json`/
 `concepts.json` sont copiés une seule fois depuis l'ancien `~/.compagnon/` (jamais supprimé,
 marqué `.migrated-pi`) ; `.compagnon/` en projet reste partagé (même apprenant, un harnais à la fois).
 
+Deux profils se complètent. Le **profil global** `~/.compagnon/pi/learner.md`
+porte l'expérience, l'objectif global et les préférences de l'apprenant : écrit
+une seule fois (onboarding global), il est **réutilisé par tous les projets du
+harnais**. Le **profil projet** `.compagnon/profile.md` ne porte que la
+situation, la stack, le scope d'apprentissage, le `Domain` et l'objectif
+projet ; ses valeurs priment sur le contexte global, et ses lignes de
+préférence (`Checkpoint frequency`, `Question style`, `Implementation style`)
+surchargent celles du global quand elles existent. Le message de restauration
+nomme le chemin du profil global avec l'instruction de le lire en premier. Le
+reset projet ne touche jamais `learner.md`.
+
 ## `.compagnon/profile.md`
-Snapshot compact des préférences et du niveau : `Learning mode: active|paused`, `Onboarding: complete|incomplete (+ Remaining list)`, niveau de programmation, stack, objectif, préférences (cadence, style de raisonnement, qui code), `Domain` (phase 5). Mise à jour en place (pas d'empilement d'historique).
+Snapshot compact du projet : `Learning mode: active|paused`, `Onboarding: complete|incomplete (+ Remaining list)`, situation, ce qu'on construit, familiarité codebase, stack, scope d'apprentissage, `Domain`, objectif projet optionnel, overrides de préférences optionnels (cadence, style de questions, qui code — sinon celles du global s'appliquent). L'expérience, l'objectif global et les préférences par défaut vivent dans `~/.compagnon/pi/learner.md`. Mise à jour en place (pas d'empilement d'historique).
 
 ## `.compagnon/progress.md`
 Journal des événements d'apprentissage : concepts expliqués, décisions (proposé/confirmé/implémenté + date), **section Pending** (décisions en attente — écrite dès qu'on pose le checkpoint), questions ratées/réparées, leçons terminées. Format daté `YYYY-MM-DD · status · decision`.

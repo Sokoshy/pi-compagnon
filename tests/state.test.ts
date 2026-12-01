@@ -33,6 +33,7 @@ import {
   configFilePath,
   compagnonDir,
   defaultConfig,
+  learnerProfilePath,
   legacyCompagnonDir,
   loadConfig,
   normalizeConfig,
@@ -519,6 +520,7 @@ test("config: defaults when the file is absent", (t) => {
   const home = tempHome(t);
   assert.equal(compagnonDir(), path.join(home, ".compagnon", "pi"));
   assert.equal(configFilePath(), path.join(home, ".compagnon", "pi", "config.json"));
+  assert.equal(learnerProfilePath(), path.join(home, ".compagnon", "pi", "learner.md"));
   assert.deepEqual(defaultConfig(), {
     level: 1,
     gate: "off",
