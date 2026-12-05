@@ -1,31 +1,10 @@
 /**
- * Restoration message for pi-compagnon — a pi-free module.
- *
- * Port of vibe-wise's SessionStart hook output (`hooks/session_start.py`,
- * MIT, Copyright (c) 2026 Noah Kim): pointers to the notes, never note
- * excerpts. The message size is independent of the amount of learning history
- * already recorded, plus one bounded line naming the concepts the learner is
- * currently shakiest on (doc/06 §concepts.json: "le message de restauration
- * liste les `shaky` (max 5) → l'IA vise le gap").
- *
- * Contract: doc/03-ETAT-APPRENANT.md §Restore ("+ les concepts `shaky`
- * (max 5) pour pitcher les explications"), doc/06 §concepts.json.
- * Constraints (doc/09): no pi/TypeBox import, never throws, deterministic for
- * a given (stateDir, skillDir, shaky) triple. The shaky list is an OPTIONAL
- * third argument so a caller (or a test) can inject it; when it is omitted
- * the list is read fail-open from `~/.compagnon/pi/` — the historical "no
- * filesystem read" rule is deliberately relaxed for this one bounded read
- * (doc/03 asks for it, doc/06 owns the data, and capture/glue are the only
- * callers of the restore). A read, parse or derivation problem simply omits
- * the line: the restore must never break a session.
- *
- * Deviations recorded for the orchestrator (tasks/p4a-report.md):
- * - `buildRestoreMessage(stateDir, skillDir, shaky?)` — the third parameter
- *   is additive; index.ts keeps its two-argument call and therefore gets the
- *   disk-backed list. Passing `[]` yields the phase-1 message byte for byte.
- * - An ABSENT `concepts.json` is derived from the deck (`deriveConcepts`)
- *   rather than treated as an error; a corrupt file is an error and the line
- *   is omitted. The file is authoritative once it exists.
+ * Restore message injected at session_start — port of vibe-wise's SessionStart
+ * hook: pointers to the notes, never excerpts, plus one bounded shaky-concepts
+ * line (max 5, doc/06). Pure module.
+ * Contract: doc/03 §Restore, doc/06 §concepts.json.
+ * Constraints (doc/09): no pi/TypeBox import, never throws; `shaky` optional, else
+ * read fail-open from `~/.compagnon/pi/concepts.json` (deck-derived if absent; corrupt → line omitted).
  */
 
 import fs from "node:fs";
@@ -39,12 +18,10 @@ export const RESTORE_CUSTOM_TYPE = "compagnon-restore";
 /** Max shaky concepts named in the restore line (doc/06 §concepts.json). */
 export const SHAKY_CONCEPTS_LIMIT = 5;
 
-/** Trim a path argument without throwing on unexpected input. */
 function cleanPath(value: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** One concept waiting to be ranked. */
 interface ShakyEntry {
   name: string;
   firstTry: number | null;
@@ -67,9 +44,8 @@ function rankShaky(entries: ShakyEntry[]): string[] {
     .map((entry) => entry.name);
 }
 
-/** Parse `concepts.json`; `null` when it is not a usable concepts object. */
 function shakyFromConceptsFile(file: string): string[] | null {
-  // Audit release M4: bounded read — a giant concepts file is no shaky list.
+  // Bounded read: a giant concepts file is no shaky list.
   if (fs.statSync(file).size > 2 * 1024 * 1024) return null;
   const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
@@ -87,11 +63,9 @@ function shakyFromConceptsFile(file: string): string[] | null {
 }
 
 /**
- * The learner's shaky concept names (max 5, worst first), read fail-open.
- *
- * Logic: `concepts.json` when it exists (it is the generated source of truth),
- * else `deriveConcepts(loadDeck(dir))` — the exact same derivation, from the
- * deck. Any error (unreadable, unparsable, unexpected shape) → `[]`.
+ * The shaky concept names (max 5, worst first), read fail-open:
+ * `concepts.json` when it exists (the source of truth), else the same
+ * derivation from the deck; any error → `[]`.
  */
 export function readShakyConcepts(dir: string = compagnonDir()): string[] {
   try {
@@ -112,10 +86,7 @@ export function readShakyConcepts(dir: string = compagnonDir()): string[] {
   }
 }
 
-/**
- * The bounded shaky line, or `""` when there is nothing to say.
- * Exported so the glue can log/debug exactly what the restore will inject.
- */
+/** The bounded shaky line, or `""` when there is nothing to say. */
 export function shakyConceptsLine(shaky: readonly string[]): string {
   if (!Array.isArray(shaky)) return "";
   const names: string[] = [];
@@ -131,18 +102,11 @@ export function shakyConceptsLine(shaky: readonly string[]): string {
 }
 
 /**
- * Build the restoration text injected at `session_start` and after compaction.
- *
- * `stateDir` is the resolved `.compagnon/` (or legacy `.sensible-vibes/`)
- * directory, `skillDir` the package's `skills/compagnon` directory, and the
- * optional `shaky` the concept names to name (defaults to
- * `readShakyConcepts()`, i.e. `~/.compagnon/pi/concepts.json`). The text only
- * tells the model which files to read and how to treat them — it never quotes
- * the learner's notes, so a paused or pending state cannot leak content into
- * context, and a long history cannot grow the message. The global learner
- * profile (`learnerProfilePath()`) is named as a pointer too, with the
- * instruction to read it first: experience, overall goal and preferences live
- * there, and the project profile overrides its preferences.
+ * The restoration text injected at session_start and after compaction: it only
+ * names the files to read and how to treat them — it never quotes the learner's
+ * notes, so a paused or pending state cannot leak into context and a long
+ * history cannot grow the message. The global profile is named first: read it
+ * before the rest (harness-wide experience, goal, preferences).
  */
 export function buildRestoreMessage(
   stateDir: string,

@@ -1,29 +1,10 @@
 /**
- * Proactive capture (`extensions/capture.ts`) + the shaky line of the restore
- * message (`extensions/restore.ts`) — doc/09 §capture.ts, doc/10 §Phase 4,
- * doc/03 §Restore, doc/06 §concepts.json.
- *
- * What is covered:
- *  - `collectMutations`: only successful `write`/`edit`/`replace`/
- *    `replace_match`/`insert`/`copy`/`move` results, path read from the
- *    RESULT (summary line, bare filename after a verb, diff header, absolute
- *    or relative), code/diff bodies ignored, exact duplicates collapsed;
- *  - `flushCapture`: one `activity` entry per mutation (kind `"mutation"`,
- *    5000-entry cap), presented quizzes marked `seen` while staying OPEN
- *    (`attempts` untouched), `stepApprovedAt` on the newest LIVE lesson only,
- *    a deck with no live lesson still logging activity, an atomic save with
- *    no temp file left behind, a corrupt deck quarantined without a crash,
- *    and a failed save returning the zeroed result instead of throwing;
- *  - `captureNote`: `null` on a quiet turn, the dated mechanical format,
- *    three paths at most;
- *  - `readShakyConcepts`/`buildRestoreMessage`: `concepts.json` first
- *    (shaky only, max 5, worst first-try first, `null` last), derivation from
- *    the deck when the file is absent, omission on any error, an injectable
- *    list for callers/tests, and the phase-1 pointers unchanged.
- *
- * Every test works in `fs.mkdtempSync(...)` AND points `$HOME` at a temp
- * directory: the real `~/.compagnon/` is never read nor written.
- *
+ * capture.ts + restore.ts's shaky line — doc/09 §capture.ts, doc/10 §Phase 4,
+ * doc/03 §Restore, doc/06 §concepts.json. Covers collectMutations (write-like
+ * tools, path from the RESULT line, dedupe), flushCapture (activity, quizzes
+ * seen-but-open, stepApprovedAt, atomic save, corrupt-deck quarantine),
+ * captureNote, shaky concepts (concepts.json → deck fallback → fail-open).
+ * Temp dirs + redirected $HOME: the real ~/.compagnon/ is never touched.
  * Run: `node --test tests/capture.test.ts`
  */
 
@@ -577,7 +558,7 @@ test("restore: the message names the global learner profile with its path", (t) 
 });
 
 // ---------------------------------------------------------------------------
-// Audit externe F3 : le titre « ## Build log » doit être une ligne exacte.
+// Le titre « ## Build log » doit être une ligne exacte.
 // Un « ## Build logs » / « ## Build log archive » de l'apprenant n'est ni
 // renommé ni vidé.
 // ---------------------------------------------------------------------------

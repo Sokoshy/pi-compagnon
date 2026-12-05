@@ -1,17 +1,6 @@
 /**
- * pi-compagnon — extension entry point.
- *
- * Phase 1: compagnon_question (via question.ts), state discovery + automatic restore
- * (state.ts/restore.ts), approval-polarity gate (gate.ts, off by default),
- * and the /compagnon learn|status|gate commands.
- *
- * Invariants (doc/00, doc/03, doc/05, doc/08):
- * - Learning never prevents a session from coding: every hook fails silently.
- * - A pending checkpoint is never an approval; restarting/compacting is not
- *   approval. Approval lives in memory only (lost on restart).
- * - No UI dependency: dialogs only where ctx.hasUI; no screen parsing.
- * - No hard dependency on hc/herdr-app, Context7, Python, MCP, or any remote
- *   service.
+ * pi-compagnon — extension entry point: compagnon_question (question.ts), state discovery + automatic restore (state.ts/restore.ts), approval-polarity gate (gate.ts, off by default), /compagnon commands, lesson deck, dashboard.
+ * Invariants (doc/00, doc/03, doc/05, doc/08): learning never prevents a session from coding (every hook fails silently); a pending checkpoint is never an approval and restart/compact is not approval — approval lives in memory only; no UI dependency (dialogs only where ctx.hasUI, no screen parsing); no hard dependency on hc/herdr-app, Context7, Python, MCP or any remote service.
  */
 
 import { fileURLToPath } from "node:url";
@@ -81,9 +70,7 @@ const COMPACT_INSTRUCTIONS = [
 // symlink/size guards) around capture.ts's pure `mergeBuildLog`.
 
 export default function (pi: ExtensionAPI): void {
-	// ------------------------------------------------------------------
-	// Config + gate (approval state is memory-only, never persisted).
-	// ------------------------------------------------------------------
+	// ---- Config + gate (approval state is memory-only, never persisted) ----
 	let config: CompagnonConfig = loadConfig();
 	const gateState = createGateState(config.gate === "on");
 	const isShipped = () => gateState.shipUntil != null && gateState.shipUntil > Date.now();
@@ -111,24 +98,13 @@ export default function (pi: ExtensionAPI): void {
 	};
 	registerGate(pi, gateHandle);
 
-	// Builder adapter (doc/07): approved steps are implemented by hc, a bundled
-	// subagent, or the main agent itself (inline). The session cwd is where an
-	// approved step runs; herdr labels are display-only and optional.
+	// Builder adapter (doc/07): approved steps are implemented by hc, a bundled subagent, or the main agent itself (inline); the session cwd is where an approved step runs; herdr labels are display-only.
 	let sessionCwd = "";
 	let builderCounter = 0;
-	// The builder inherits the teacher's LIVE provider+model, never the agent dir
-	// default. BUGFIX: sessionModel is refreshed on EVERY model_select (/model,
-	// Ctrl+P, pi.setModel) — reading it only at session_start left a stale
-	// provider, so the builder spawned on the agent-dir default (no API key)
-	// and hung until the 15-min timeout.
+	// The builder inherits the teacher's LIVE provider+model, never the agent-dir default (kept in sync by the model_select handler below).
 	let sessionModel: { provider?: string; id?: string } = {};
 	let sessionCtx: ExtensionContext | undefined;
-	// Per-project builder override (`Builder:` line in .compagnon/profile.md,
-	// doc/07) + session override from /compagnon builder. Precedence:
-	// session command > project profile > global config.json. `external` maps
-	// to "inline" so approvals GRANT the write budget to the main agent (it
-	// orchestrates the external sub-agent itself) instead of delegating to the
-	// internal hc/subagent builder.
+	// Per-project builder override ("Builder:" line in .compagnon/profile.md, doc/07) + session override from /compagnon builder. Precedence: session command > project profile > global config.json. "external" maps to "inline": approvals then grant the write budget to the main agent instead of delegating to the internal hc/subagent builder.
 	let projectBuilder: ProjectBuilder | null = null;
 	let builderSessionOverride: CompagnonBuilder | undefined;
 	const effectiveBuilderMode = (): BuilderMode => {
@@ -142,10 +118,7 @@ export default function (pi: ExtensionAPI): void {
 		builderModel: () => sessionModel.id,
 		builderProvider: () => sessionModel.provider,
 		/**
-		 * Vector 11 (builder.ts): auth snapshot of the session provider, resolved
-		 * live through the model registry — fail fast when the builder could not
-		 * authenticate, and hand a non-disk (env/runtime) API key to the child
-		 * via a throwaway --agent-dir.
+		 * Auth snapshot of the session provider via the live model registry: fail fast when the builder cannot authenticate; a non-disk (env/runtime) key goes to the child via a throwaway --agent-dir, never argv.
 		 */
 		builderAuth: async () => {
 			const provider = sessionModel.provider;
@@ -180,16 +153,10 @@ export default function (pi: ExtensionAPI): void {
 		}
 	};
 
-	// ------------------------------------------------------------------
-	// Dial, level ≥ 3 (doc/05): shape-check on top of the approval gate.
-	// The level is the learner's standing decision: neither an approval nor a
-	// /compagnon ship window lifts it (ship disarms the approval gate, not the
-	// level). At level ≥ 3, code text goes through the text tools; bash that
-	// writes code files is denied — code writes belong to write/edit.
-	// ------------------------------------------------------------------
+	// ---- Dial, level ≥ 3 (doc/05): shape-check on top of the approval gate ----
+	// The level is the learner's standing decision: neither an approval nor a /compagnon ship window lifts it (ship disarms the approval gate, not the level). At level ≥ 3, code text goes through the text tools; bash writing code files is denied — code writes belong to write/edit.
 	const WRITE_TEXT_TOOLS = new Set(["write", "edit", "replace", "replace_match", "insert"]);
-	// Audit release F3: the shape protection also guards scripts and build
-	// files, not only "classical" source extensions.
+	// Shape protection also covers scripts and build files, not only "classical" source extensions.
 	const CODE_FILE_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|pyi|go|rs|java|rb|cs|c|h|cpp|hpp|swift|kt|sql|php|sh|bash|zsh|ksh|fish|ps1|psm1|mk|cmake)(?=[\s"'`>|;),}]|$)|(?:^|[\s"'`>|;),}])(?:makefile|gnumakefile|justfile|cmakelists\.txt|\.envrc)(?=[\s"'`>|;),}]|$)/i;
 	const SHAPE_HINT =
 		"Level 3+: function bodies are yours to write — I provide skeletons, signatures and hints (ask for the hint ladder L0–L4). Change the dial with /compagnon level <0-5> if you want me to write them.";
@@ -198,9 +165,7 @@ export default function (pi: ExtensionAPI): void {
 			if (config.level < 3) return undefined;
 			if (!gateState.enabled) return undefined;
 			if (event.toolName === "bash" || event.toolName === "powershell") {
-				// Bash/PowerShell used as a code editor bypasses text-tool
-				// inspection (audit p2b B1/B2, incl. exempted zones): at level ≥ 3
-				// any mutating shell command that names a code file is denied.
+				// Bash/PowerShell as a code editor bypasses text-tool inspection: at level ≥ 3, any mutating shell command naming a code file is denied.
 				const command = String((event.input as { command?: unknown }).command ?? "");
 				if (!command || !CODE_FILE_RE.test(command)) return undefined;
 				if (!isBashMutating(command)) return undefined;
@@ -210,12 +175,11 @@ export default function (pi: ExtensionAPI): void {
 				};
 			}
 			if (event.toolName === "undo_last_change") {
-				// Audit p2b B6: undo can restore a body written before the level
-				// change. At level ≥ 3 the learner owns history reversals on code.
+				// undo could restore a body written before the level change: at level ≥ 3 the learner owns history reversals on code.
 				return { block: true, reason: `${SHAPE_HINT} (Blocked: undo could restore reserved code — use /compagnon level or git yourself.)` };
 			}
 			if (event.toolName === "copy" || event.toolName === "move") {
-				// Audit p2b B6: copy/move can smuggle a body into a code file.
+				// copy/move can smuggle a body into a code file.
 				const serialized = JSON.stringify(event.input ?? {});
 				if (!CODE_FILE_RE.test(serialized)) return undefined;
 				return { block: true, reason: `${SHAPE_HINT} (Blocked: ${event.toolName} on a code file — restructure via level change if you decide so.)` };
@@ -251,9 +215,7 @@ export default function (pi: ExtensionAPI): void {
 		}
 	});
 
-	// ------------------------------------------------------------------
-	// Tools
-	// ------------------------------------------------------------------
+	// ---- Tools ----
 	registerQuestionTool(pi, {
 		// doc/07: an approved step is delegated to the builder whenever one can
 		// run (auto/hc/subagent). Inline (no spawn possible) → normal approval.
@@ -307,11 +269,7 @@ export default function (pi: ExtensionAPI): void {
 		}
 	});
 
-	// ------------------------------------------------------------------
-	// Learning tools (doc/09): compagnon_lesson, compagnon_items, compagnon_answer.
-	// Grading always happens in deck.ts (never the LLM), for the dashboard
-	// and inline answers alike.
-	// ------------------------------------------------------------------
+	// ---- Learning tools (doc/09) — grading always in deck.ts (never the LLM), dashboard and inline alike ----
 	const DECK_DIR = compagnonDir();
 	const lessonResult = (lesson: Lesson) => ({
 		content: [{ type: "text" as const, text: `Lesson ready: ${lesson.title} (id ${lesson.id}, project ${lesson.project}). Add notes/quiz/flashcards with compagnon_items.` }],
@@ -453,18 +411,14 @@ export default function (pi: ExtensionAPI): void {
 		},
 	});
 
-	// ------------------------------------------------------------------
-	// Dashboard (lazy start; the browser open is a separate decision) + widget.
-	// ------------------------------------------------------------------
+	// ---- Dashboard (lazy start; the browser open is a separate decision) + widget ----
 	const dashboard = createDashboard({
 		getDeckDir: () => DECK_DIR,
 		getPort: () => config.dashboard.port,
 		getPage: dashboardPage,
 	});
 	let autoOpened = false;
-	// Start-only: never throws, returns the URL or null. Opening the browser is
-	// a separate decision (resolveBrowserOpen) — maybeAutoOpen at session_start,
-	// /compagnon dashboard open on demand.
+	// Start-only: never throws, returns the URL or null. The browser open is a separate decision (resolveBrowserOpen): auto at session_start, explicit via /compagnon dashboard open.
 	const ensureDashboard = async () => {
 		try {
 			return await dashboard.start();
@@ -472,9 +426,7 @@ export default function (pi: ExtensionAPI): void {
 			return null;
 		}
 	};
-	// Auto-open the browser once per session at startup — only when autoOpen is
-	// on (default off since the server/open split): TUI + UI, no active viewer.
-	// One decision site for both flows (auto at session_start, explicit command).
+	// Auto-open the browser once per session at startup (autoOpen only) — one decision site for both flows: auto at session_start, explicit command.
 	const decideOpen = (
 		ctx: { mode: string; hasUI: boolean },
 		opts: { explicit: boolean; alreadyOpened: boolean; viewerActive: boolean },
@@ -487,8 +439,6 @@ export default function (pi: ExtensionAPI): void {
 			viewerActive: opts.viewerActive,
 			explicit: opts.explicit,
 		});
-	// Auto-open the browser once per session at startup — only when autoOpen is
-	// on (default off since the server/open split): TUI + UI, no active viewer.
 	const maybeAutoOpen = async (ctx: { mode: string; hasUI: boolean }) => {
 		try {
 			const url = await ensureDashboard();
@@ -604,19 +554,14 @@ export default function (pi: ExtensionAPI): void {
 		}
 	});
 
-	// ------------------------------------------------------------------
-	// Restore: session_start (all reasons) + re-injection after compaction.
-	// Pointers only, no turn triggered, silent on any error.
-	// ------------------------------------------------------------------
+	// ---- Restore: session_start (all reasons) + re-injection after compaction — pointers only, no turn triggered, silent on any error ----
 	const injectRestore = (ctx: { cwd: string }) => {
 		try {
 			const stateDir = discoverStateDir(ctx.cwd);
 			if (!stateDir) return;
 			const profile = path.join(stateDir.dir, "profile.md");
 			if (!profileIsActive(profile)) return;
-			// Per-project builder override → the restore tells the LLM that
-			// approved steps go to an EXTERNAL orchestrated sub-agent (doc/07),
-			// with the embedded builder prompt to pass verbatim.
+			// Per-project "external" builder override → the restore message tells the LLM that approved steps go to an EXTERNAL orchestrated sub-agent (doc/07), passing the embedded builder prompt verbatim.
 			const external =
 				projectBuilder?.mode === "external"
 					? `\n\nProject builder override (profile.md): external${projectBuilder.external ? ` (${projectBuilder.external})` : ""}.\n` +
@@ -659,16 +604,11 @@ export default function (pi: ExtensionAPI): void {
 		} catch {
 			sessionModel = {};
 		}
-		// Session-scoped resources (docs: no background resource from the factory).
-		// The dashboard server starts at launch only while learning is active
-		// (mode off ⇔ level 0 ⇒ no server); /compagnon dashboard can start it
-		// manually at any time.
+		// Session-scoped resources (no background resource from the factory). The dashboard server starts at launch only while learning is active (mode off ⇔ level 0 ⇒ no server); /compagnon dashboard can start it manually at any time.
 		if (config.mode !== "off") void maybeAutoOpen(ctx);
 		void refreshWidget(ctx);
 	});
-	// BUGFIX (builder hung 15 min on the default provider): keep the builder's
-	// inherited provider+model in sync with the LIVE session model. session_start
-	// alone is not enough — /model, Ctrl+P and pi.setModel() fire model_select.
+	// Keep the builder's inherited provider+model in sync with the LIVE session model: session_start alone is not enough — /model, Ctrl+P and pi.setModel() all fire model_select. A stale provider made the builder spawn on the agent-dir default (no API key) and hang until the 15-min timeout.
 	pi.on("model_select", (event, ctx) => {
 		try {
 			sessionCtx = ctx;
@@ -694,9 +634,7 @@ export default function (pi: ExtensionAPI): void {
 		injectRestore(ctx);
 	});
 
-	// ------------------------------------------------------------------
-	// Commands (doc/04). Subcommand autocomplete; graceful in every mode.
-	// ------------------------------------------------------------------
+	// ---- Commands (doc/04): subcommand autocomplete, graceful in every mode ----
 	const SUBCOMMANDS = [
 		"learn", "status", "gate on", "gate off",
 		"level 0", "level 1", "level 2", "level 3", "level 4", "level 5",
@@ -777,7 +715,7 @@ export default function (pi: ExtensionAPI): void {
 					config.level = raw;
 					// Level 0 ⇔ mode off (doc/05), without breaking pause/resume:
 					// the profile's Learning mode line is untouched here.
-					syncLevelMode(config, "level"); // audit n°3 F3 : la règle vit dans dial.ts
+					syncLevelMode(config, "level"); // la règle vit dans dial.ts
 					saveConfig(config);
 					const spec = levelSpec(raw);
 					appendStatus(`level ${raw} — ${spec.name}: AI writes: ${spec.aiWrites}; you write: ${spec.humanWrites}`);
@@ -943,7 +881,7 @@ export default function (pi: ExtensionAPI): void {
 						return;
 					}
 					config.mode = value;
-					syncLevelMode(config, "mode"); // mode off ⇔ level 0 (doc/05) — audit n°3 F3
+					syncLevelMode(config, "mode"); // mode off ⇔ level 0 (doc/05)
 					saveConfig(config);
 					appendStatus(`mode ${value}`);
 					ctx.ui.notify(
@@ -984,10 +922,7 @@ export default function (pi: ExtensionAPI): void {
 		},
 };
 pi.registerCommand("compagnon", compagnonCommand);
-// Short alias: T3 Code hides /compagnon from its slash menu because the
-// /skill:compagnon skill has the same name (client-side dedup by name); /comp
-// has no homonymous skill and stays visible there (doc/08). Same handler,
-// same subcommands — one source of truth.
+// Short alias: T3 Code hides /compagnon from its slash menu (same name as /skill:compagnon, client-side dedup by name); /comp stays visible there (doc/08). Same handler, one source of truth.
 pi.registerCommand("comp", {
 	...compagnonCommand,
 	description: "alias de /compagnon (visible dans T3 Code, où /compagnon est masqué par /skill:compagnon)",

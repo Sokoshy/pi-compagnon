@@ -1,21 +1,9 @@
 /**
- * Gate × dial — levels 0-5 × write tools × bash patterns, and the level 3+
- * shape-check composition (doc/05-DIAL-ET-GATE.md, doc/10 §Phase 2:
- * "`level 3` → tout write deny").
- *
- * `decide()` (extensions/gate.ts) knows the approval polarity and nothing
- * about the level; `extensions/dial.ts` knows the levels and the shape-check
- * and nothing about the gate. The wiring lives in `extensions/index.ts`, so
- * these tests exercise the two bricks AND the composition helper below, which
- * states the composition rule the wiring must implement:
- *
- *   level 0 (⇔ mode off) → learning is off, no checkpoints: nothing is gated.
- *   levels 1-2           → the gate alone (approval polarity).
- *   levels ≥ 3           → the gate, THEN the shape-check on the added text:
- *                          an approval (and a `ship`) never overrides the level.
- *                          The bash/powershell, copy/move and undo_last_change
- *                          early-returns of index.ts are glue, mirrored and
- *                          exercised separately (`wiringGuard`, keep in sync).
+ * Gate × dial — levels 0-5 × write tools × bash patterns + the level 3+
+ * shape-check composition (doc/05, doc/10 §Phase 2). Wiring rule: level 0
+ * (mode off) gates nothing; levels 1-2 = gate alone; ≥ 3 = gate THEN
+ * shape-check on the added text — approval/ship never overrides the level.
+ * composedDecide/wiringGuard below mirror index.ts (keep in sync).
  * Run: `node --test tests/gate.test.ts`
  */
 
@@ -141,11 +129,7 @@ function codeExtension(filePath: string | undefined): string {
   return dot >= 0 ? p.slice(dot).toLowerCase() : "";
 }
 
-/**
- * The text a call adds — mirror of the collection in `extensions/index.ts`
- * (write `content`, hashline `text`, replace_match `replacement`, legacy
- * `edit` → `edits[].newText`). Maintenir en sync avec index.ts.
- */
+/** The text a call adds — mirror of the collection in extensions/index.ts; keep in sync. */
 function collectAddedText(input: WriteInput): string {
   const added: string[] = [];
   const push = (value: unknown): void => {
@@ -169,12 +153,9 @@ function composedDecide(
   input: WriteInput,
   now = NOW,
 ): ComposedDecision {
-  // Level 0 ⇔ mode off (doc/05): learning disabled, no checkpoints, so this
-  // composition leaves the gate out — the dial has nothing to protect there.
-  // Known, ARBITRATED divergence: the real wiring never consults the level in
-  // the gate, so at level 0 an armed gate still blocks unapproved writes
-  // (p2a report §5.2, p2b report C4 — fail-closed, left as is by the
-  // orchestrator). Everything else below follows index.ts exactly.
+  // Level 0 ⇔ mode off (doc/05): nothing to gate here. Known arbitrated
+  // divergence: the real gate never consults the level — at level 0 an armed
+  // gate still blocks unapproved writes (fail-closed, left as is: p2a §5.2, p2b C4).
   if (level === 0) return { allow: true, from: "level0" };
 
   // Handler #1 (registered first): the gate. `decide()` owns the approval
@@ -182,12 +163,9 @@ function composedDecide(
   const decision = decide(state, toolName, input, { cwd: CWD, pkgDir: PKG_DIR, now });
   if (decision.block) return { allow: false, reason: decision.reason, from: "gate" };
 
-  // Handler #2: the dial's shape-check, on the added text only. It knows
-  // nothing about `ship`: the real handler has no `isShipped()` early-return
-  // (audit p2b B5), so level ≥ 3 wins over every escape hatch ("neither an
-  // approval, nor a ship window lifts the level protection"). The
-  // bash/powershell, copy/move and undo_last_change early-returns of index.ts
-  // are glue: they are mirrored and tested separately below (`wiringGuard`).
+  // Handler #2: shape-check on the added text only, ignoring `ship` (p2b B5:
+  // no isShipped() early-return) — level ≥ 3 beats every escape hatch; the
+  // bash/copy/move/undo early-returns are glue, mirrored in `wiringGuard`.
   if (level >= 3) {
     const addedText = collectAddedText(input);
     if (addedText.trim() !== "") {
@@ -345,10 +323,8 @@ test("shape-check: a body of more than SHAPE_MAX_STATEMENTS statements is denied
 });
 
 test("shape-check: a statement run that opens no body is an insertion, not a file (B4)", () => {
-  // doc/05 protects the BODIES. Text that opens no body cannot be a whole
-  // skeleton file: it can only be an insertion into an existing body
-  // (replace/edit), the camouflage vector of audit p2b B4. A run of statements
-  // is therefore judged by the body budget itself.
+  // doc/05 protects BODIES: a statement run opens no body, it is an insertion
+  // into an existing one (the p2b B4 camouflage) — judged by the body budget.
   const run = (n: number): string => Array.from({ length: n }, (_, i) => `const v${i} = ${i};`).join("\n");
   assert.equal(shapeCheckAddedText(run(SHAPE_MAX_STATEMENTS), ".ts").ok, true, "3 statements still pass");
   const over = shapeCheckAddedText(run(SHAPE_MAX_STATEMENTS + 1), ".ts");
@@ -840,7 +816,7 @@ test("audit C1: safe stdin readers keep their heredoc allowance", () => {
 	assert.equal(analyzeBashCommand("cat <<'EOF'\nhello\nEOF").mutating, false);
 	assert.equal(analyzeBashCommand("grep foo <<'EOF'\nbar\nEOF").mutating, false);
 	assert.equal(analyzeBashCommand("jq . <<'EOF'\n{}\nEOF").mutating, false);
-	// cat with a redirect stays denied (existing behavior, B-class)
+	// cat with a redirect stays denied (non-régression)
 	assert.equal(analyzeBashCommand("cat <<'EOF' > /tmp/app/x.ts\nhello\nEOF").mutating, true);
 });
 

@@ -1,17 +1,10 @@
 /**
- * Widget — `statusWidgetLines` (the format contract, doc/06 §« Widget TUI »)
- * and the `registerWidget` glue (doc/08 §Matrice des modes).
- *
- * The formatter is pure: the snapshot in, the lines out, nothing else. These
- * tests pin the exact strings, the 3-line ceiling, the graceful degradation
- * ("absent field ⇒ segment omitted", never "undefined") and the RPC-safety of
- * every line (plain single-line strings: no component, no theme, no ANSI).
- *
- * The glue is tested with a fake `ExtensionAPI`/`ExtensionContext` — this file
- * never imports the pi runtime, only `import type`, so `node --test` needs no
- * pi install (same constraint as `extensions/widget.ts`).
- *
- * Run: `node --test tests/widget.test.ts`
+ * Widget — statusWidgetLines (format contract, doc/06 §« Widget TUI ») and the
+ * registerWidget glue (doc/08 §Matrice des modes). The formatter is pure: pin
+ * the exact strings, the 3-line ceiling, graceful degradation (absent field ⇒
+ * segment omitted, never "undefined") and RPC-safety (no ANSI, single-line).
+ * Glue is tested with a fake ExtensionAPI — `import type` only, no pi install
+ * needed. Run: `node --test tests/widget.test.ts`
  */
 
 import { test } from "node:test";

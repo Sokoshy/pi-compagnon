@@ -1,18 +1,10 @@
 /**
- * Notes writes (`extensions/notes.ts`) — the mechanical edits of progress.md
- * (build log) and profile.md (`Learning mode:` line), extracted from
- * index.ts (audit releases M3/M4, audit externe F3).
- *
- * What is covered:
- *  - `appendBuildLog`: the line merges under `## Build log`, the sections
- *    after it survive on disk, no temp file is left behind, a symlinked
- *    state file is refused (M3), a giant file is skipped not read (M4), and
- *    invalid UTF-8 is refused without touching a byte;
- *  - `setLearningModeLine`: EVERY `Learning mode:` line is replaced (a
- *    profile with two paused lines resumes to none), an absent line is
- *    inserted near the top, and the same symlink/size/UTF-8 guards hold.
- *
- * Every test works in `fs.mkdtempSync(...)`. Run: `bun test` / `node --test`.
+ * Notes writes (extensions/notes.ts), extracted from index.ts: the mechanical
+ * edits of progress.md (build log) and profile.md (`Learning mode:` line).
+ * appendBuildLog merges under `## Build log` (later sections survive, atomic
+ * save, symlink / giant file / invalid UTF-8 refused); setLearningModeLine
+ * replaces every mode line, or inserts one near the top (same guards).
+ * Every test runs in fs.mkdtempSync(...). Run: `bun test` / `node --test`.
  */
 
 import { test } from "node:test";

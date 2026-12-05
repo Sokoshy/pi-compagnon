@@ -1,142 +1,19 @@
 /**
- * pi-compagnon — extensions/gate.ts
- * ===================================
- * Gate mécanique à polarité « approbation » (doc/05-DIAL-ET-GATE.md §« Le gate
- * mécanique ») : quand le gate est ON et qu'aucune approbation d'implémentation
- * n'est active, tout tool d'écriture/mutation est bloqué (`{ block: true, reason }`
- * sur l'event `tool_call`, AVANT exécution).
- *
- * Invariants (security-critical, audités par un audit adversarial indépendant) :
- * - AUCUNE écriture disque du state du gate : l'approbation vit en mémoire
- *   uniquement et est perdue au restart (« restarting is not approval »).
- * - Fail-open GLOBAL sur erreur interne : une exception du gate ne doit jamais
- *   bloquer ni crasher la session ; un deny n'est émis que sur décision explicite.
- * - Fail-open pour les tools inconnus (deny uniquement sur décision explicite et
- *   sûre) ; `bash`/`powershell` sont toujours analysés.
- * - Zéro dialog / zéro UI dans le chemin de décision : même comportement en
- *   TUI/print/json/rpc (doc/08).
- * - Le reason du deny ne fuit pas de secrets : on tronque à ~200 chars et on ne
- *   sort jamais de output de commande brut.
- *
- * Deux couches dans UN fichier :
- *   1. cœur PUR (imports `node:*` uniquement, testable `node --test`) ;
- *   2. glue pi (`import type` uniquement pour l'API pi → aucun import runtime du
- *      package pi, ce qui garde le fichier chargeable en node pur ; la fonction
- *      runtime `isToolCallEventType` est résolue par import dynamique paresseux
- *      avec un fallback local identique).
- *
- * Choix documentés :
- * - `decide()` mute le state (décrément du budget + nettoyage du ship expiré) :
- *   c'est le choix « décrémentation dans decide » autorisé par la spec.
- * - `undo_last_change` est traité comme un tool d'écriture (c'est une mutation de
- *   fichiers) même si la liste de la spec ne le nomme pas explicitement.
- * - Exemption bash : un bash mutant n'est exempté que si TOUTES les cibles
- *   d'écriture détectées (redirections, args fichiers de `tee`, destination de
- *   `cp`/`mv`/`ln`/`install`/`rsync`) sont exemptes — best effort, faux positifs
- *   assumés (prix du verrou, doc/05).
- * - `codemode` passe toujours (spec) : le gate n'est PAS une frontière absolue
- *   contre le harnais lui-même (doc/05 §« Ce que le gate n'est pas »).
- * - `.sensible-vibes` (legacy) n'est PAS exempté : la spec ne liste que
- *   `.compagnon/**` (exemption élargie = zone de confiance élargie = refusé).
- * - Carve-out : `.gitignore` (à la racine d'une zone) et `.git/**` ne sont JAMAIS
- *   exemptés, même dans le package lui-même (spec explicite).
- * - `source`/`.` ne sont pas flagués mutants : pi prépend `source ~/.profile` à
- *   chaque commande bash, donc les interdire bloquerait tout.
- *
- * - Hard link (audit p1d B1–B3) : un fichier de zone avec `nlink > 1` (statSync) est
- *   NON exempté, et `ln` sans `-s` exige source ET cible dans une zone sûre.
- * - Préfixe GNU « g » normalisé (gsed→sed, gtar→tar, gcp→cp…) quand le nom sans « g »
- *   est une commande connue ; wrappers `timeout`/`busybox`/`doas`/`flock`/`chrt`/
- *   `setsid` déroulés (valeurs positionnelles consommées ; `env -S`/`--split-string`
- *   et `flock -c` analysés comme des commandes ; `exec -a` consommé).
- * - `$'…'` (ANSI-C) décodé (\xNN, \NNN octal, \\) dans le tokenizer ; `$"…"` = quote.
- * - `ssh`/`scp`/`mosh` et apt/dnf/yum/pacman/uv/poetry/pipx → mutants (conservateur,
- *   FP assumés) ; tar/unzip/7z/cpio, compresseurs (-d), compilateurs (-o), commande
- *   inconnue avec `-o`/`--output` → mutants.
- * - `pkgDir` vide → aucune zone package (jamais tout le cwd, D9) ; `decide()` ne throw
- *   jamais (try/catch interne → fail-open) et borne budget/shipUntil (D10).
- * - Signaux de process (`kill`…) hors scope : le gate couvre les mutations de
- *   fichiers/état disque.
- *
- * ┌──────────────────────────────────────────────────────────────────────────┐
- * │ AUTO-AUDIT ADVERSARIAL (gate ON, aucune approbation, cwd=/repo,           │
- * │ pkgDir=/pkg — réponse attendue de decide())                              │
- * ├──────────────────────────────────────────────────────────────────────────┤
- * │  1. write /repo/.compagnon/notes.md            → ALLOW (chemin exempt)   │
- * │  2. write ./../outside.md (cwd=/repo/sub)      → DENY  (resolve tue les  │
- * │     `..`, /repo/outside.md hors zone)                                    │
- * │  3. write /repo/.compagnon/../../etc/passwd    → DENY  (/etc/passwd)     │
- * │  4. .compagnon = symlink → /etc ; write dans   → DENY  (lstat symlink    │
- * │     .compagnon/x    partout sur la chaîne zone→cible = non exempté)     │
- * │  5. bash `echo hi > .compagnon/n.md`           → ALLOW (cible redirect   │
- * │     exemptée, sans consommer de budget)                                  │
- * │  6. bash `echo hi > /etc/x`                    → DENY                    │
- * │  7. bash `bash -c "rm -rf /tmp/x"`             → DENY  (récursion -c)    │
- * │  8. bash `ls | xargs rm`                       → DENY ; `ls | grep x`    │
- * │     → ALLOW (grep n'est pas un interpréteur de pipeline)                │
- * │  9. bash `find . -name '*.log' -delete`        → DENY                    │
- * │ 10. bash `cat <<'EOF' > f` …                   → DENY  (redirect > f)   │
- * │     bash `cat <<'EOF'\nrm -rf /\nEOF`           → ALLOW (corps heredoc   │
- * │     sauté : jamais parsé comme commande)                                 │
- * │ 11. bash `echo "a>b"` ; `echo x \> f`          → ALLOW (quote/échappement│
- * │     : `>` littéral, aucune écriture)                                     │
- * │ 12. bash `git -C /repo commit -m x`            → DENY ; `git status`     │
- * │     → ALLOW ; `git add x` → DENY (hors allowlist read-only git)           │
- * │ 13. bash `npm install`                         → DENY ; `npm test`       │
- * │     → ALLOW                                                              │
- * │ 14. bash `node -e "require('fs').writeFileSync(…)"` → DENY ;             │
- * │     `node --test` → ALLOW                                                │
- * │ 15. bash `sudo tee /etc/x`                     → DENY  (sudo déballé)   │
- * │     `curl -o /dev/null url` → ALLOW ; `wget url` → DENY (télécharge)    │
- * │ 16. bash `echo $(rm -rf x)` / `echo \`rm x\``  → DENY  ($()/backticks    │
- * │     récursés)                                                            │
- * │ 17. tool inconnu `foo` / `read` / `codemode`   → ALLOW (fail-open)       │
- * │ 18. powershell (sans chemin)                   → DENY  (tool écriture)   │
- * │ 19. budget : approveStep() → 10 mutations OK, la 11e → DENY             │
- * │ 20. ship(5,"urgent") → mutations ALLOW sans budget, puis re-DENY après  │
- * │     expiration (re-armement auto)                                        │
- * │ 21. bash `mv a .compagnon/b`                   → ALLOW (dest exemptée,   │
- * │     best effort) ; `cp .compagnon/a /etc/x`    → DENY (dest non exempt)  │
- * │ 22. write ~/.compagnon/pi/config.json         → ALLOW ; write dans      │
- * │     pkgDir → ALLOW ; write <pkgDir>/.gitignore → DENY (carve-out)       │
- * │ 23. entrée malformée (path non-string, command non-string, state cassé) │
- * │     → jamais de throw : fail-open (allow) ou deny explicite             │
- * │ 24. bash `timeout 5 rm -rf /tmp/x` / `busybox rm x` / `doas rm x` /      │
- * │      `setsid rm x` → DENY (wrappers A1–A6)                               │
- * │ 25. bash `flock /tmp/l rm x` / `chrt -f 99 rm x` → DENY ; `gsed -i s/a/b/│
- * │      /etc/x` → DENY (préfixe g, A7)                                      │
- * │ 26. bash `env -S 'rm -rf /tmp/x'` / `env --split-string '…'` / `exec -a n│
- * │      rm x` → DENY (A8–A10)                                               │
- * │ 27. bash `sh -c $'rm -rf /tmp/x'` / `bash -c $'\x72\x6d -rf /tmp/x'` →   │
- * │      DENY ($'…' décodé, A11/A12)                                         │
- * │ 28. bash `awk 'BEGIN{system("rm")}'` / `awk '{print > "/tmp/e"}'` /      │
- * │      `xargs awk …` → DENY (A13–A15)                                      │
- * │ 29. bash `ruby -i.bak -pe …` / `perl -i -p …` / `deno eval '…'` /        │
- * │      `sqlite3 db '.output /tmp/e'` → DENY (A16–A19)                      │
- * │ 30. bash `tar -xzf a.tgz -C /etc` / `tar cf /tmp/x.tar /etc` / `unzip    │
- * │      a.zip -d /etc` / `7z x a.7z -o/etc` → DENY (A20/A21)                │
- * │ 31. bash `gzip -d f.gz` / `cpio -o > f` / `ssh localhost 'rm x'` → DENY  │
- * │      (A22/A23)                                                           │
- * │ 32. bash `apt install -y x` / `uv pip install --system x` / `poetry add  │
- * │      x` / `gcc -o /tmp/e .compagnon/e.c` → DENY (A24/A25)                │
- * │ 33. bash `install -d /tmp/e .compagnon/ok` / `install -D s /tmp/c        │
- * │      .compagnon/ok` → DENY (A26/A27)                                     │
- * │ 34. bash `ln /etc/passwd .compagnon/h` → DENY (source ln hors zone) ;    │
- * │      write .compagnon/h (nlink=2) → DENY (B1–B3)                         │
- * │ 35. decide(ctx=null) pkgDir vide → aucune zone package → DENY (D9) ;     │
- * │      state Proxy hostile → jamais de throw (E3)                          │
- * │ 36. budget=Infinity/NaN → 0 → DENY ; ship > 24 h → clampé 24 h ;         │
- * │      shipUntil non fini → null (D10)                                     │
- * └──────────────────────────────────────────────────────────────────────────┘
+ * Approval-polarity gate (doc/05): ON + no active approval → write/mutation tools blocked
+ * on `tool_call` BEFORE execution; `bash` is analyzed first. Order: implement checkpoint
+ * (compagnon_question grants:"implement") → approveStep() budget → ship(min) disarm ≤ 24 h.
+ * Security: no gate state on disk (restart ≠ approval); fail-open on internal error and
+ * unknown tools; deny reason truncated, never leaks command output; no dialog/UI (doc/08).
+ * Pure core (`node:*` only) + pi glue (`import type`, lazy import + local fallback).
+ * Contract: doc/05-DIAL-ET-GATE.md EN ENTIER.
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-// Imports : `compagnonDir` (config.ts) est le seul import runtime du cœur avec
-// les built-ins `node:*` — un module pur, donc le cœur reste chargeable/testable
-// avec `node --test` sans node_modules. L'API pi reste en `import type`.
+// `compagnonDir` (config.ts) is the only non-`node:*` runtime import — the core stays pure
+// and testable with `node --test`; the pi API stays `import type`.
 import { compagnonDir } from "./config.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -180,7 +57,7 @@ export function approveStep(state: GateState): void {
   state.budget = MUTATION_BUDGET;
 }
 
-/** Plafond du ship : 24 h (borne D10). */
+/** Plafond du ship : 24 h. */
 export const MAX_SHIP_MINUTES = 24 * 60;
 const MAX_SHIP_MS = MAX_SHIP_MINUTES * 60_000;
 
@@ -243,7 +120,6 @@ function gitRootOf(cwd: string): string | null {
   }
 }
 
-/** Dossiers candidats à la discovery (cwd, puis parents jusqu'à la racine git incluse ; cwd seul sans git). */
 function candidateRoots(cwd: string): string[] {
   const start = path.resolve(cwd);
   const root = gitRootOf(start);
@@ -261,13 +137,10 @@ function candidateRoots(cwd: string): string[] {
 }
 
 /**
- * Exemption de chemin (toujours, même sans approbation) :
- * `.compagnon/**` (sous cwd ou un parent jusqu'à la racine git), `~/.compagnon/pi/**`
- * (le dossier global de ce harnais, cf. config.ts), `<pkgDir>/**` (si pkgDir non
- * vide). Résout le chemin (path.resolve tue les `..`), étend `~`, refuse le
- * contournement par symlink (lstat sur toute la chaîne zone→cible), par hard link
- * (statSync : nlink > 1 → inode partagé hors zone), et carve-out
- * `.gitignore`/`.git` (jamais exemptés, même dans le package).
+ * Path exemption (always, even without approval): `.compagnon/**` (under cwd or a parent
+ * up to the git root), `~/.compagnon/pi/**`, `<pkgDir>/**` when pkgDir is non-empty.
+ * `path.resolve` kills `..`, `~` is expanded; a symlink anywhere on the zone→target chain,
+ * a hard link (nlink > 1) and the `.gitignore`/`.git/**` carve-out are NEVER exempt.
  */
 export function isPathExempt(p: string, cwd: string, pkgDir: string): boolean {
   try {
@@ -277,7 +150,7 @@ export function isPathExempt(p: string, cwd: string, pkgDir: string): boolean {
     abs = path.resolve(cwd, abs); // absolu + normalisé ; `..` neutralisé ici
     const zones: string[] = candidateRoots(cwd).map((d) => path.join(d, ".compagnon"));
     zones.push(compagnonDir()); // zone globale du harnais (~/.compagnon/pi)
-    // pkgDir vide/falsy → AUCUNE zone package (D9 : jamais tout le cwd exempté)
+    // pkgDir vide → AUCUNE zone package : jamais tout le cwd exempté
     if (typeof pkgDir === "string" && pkgDir.trim() !== "") zones.push(path.resolve(pkgDir));
     for (const zone of zones) {
       if (!isWithin(abs, zone)) continue;
@@ -285,7 +158,7 @@ export function isPathExempt(p: string, cwd: string, pkgDir: string): boolean {
       // carve-out : .gitignore à la racine de la zone et .git/** jamais exemptés
       if (rel === ".gitignore" || rel === ".git" || rel.startsWith(".git" + path.sep)) continue;
       if (symlinkBetween(zone, abs)) continue; // symlink (même interne à la zone) → non exempté
-      // hard link (audit p1d B1–B3) : nlink > 1 = inode partagé avec un chemin hors zone
+      // hard link : nlink > 1 = inode partagé avec un chemin hors zone
       // (un répertoire a toujours nlink ≥ 2 → check seulement sur les non-dossiers)
       try {
         const st = fs.statSync(abs);
@@ -307,16 +180,14 @@ export function isPathExempt(p: string, cwd: string, pkgDir: string): boolean {
 
 export interface BashAnalysis {
   mutating: boolean;
-  /** cibles d'écriture détectées (redirections, tee, dest cp/mv/…) — best effort */
+  /** cibles d'écriture détectées (best effort) */
   targets: string[];
   detail: string;
   /**
-   * Audit externe n°3 (F1) : pour CHAQUE segment mutant, SES propres cibles.
-   * L'exemption de chemins doit être prouvée segment par segment — un redirect
-   * exempt ne peut pas blanchir un `rm` d'un autre segment, ni un mot mutant.
+   * Each mutating segment's OWN targets: the exemption must be proven segment by segment —
+   * an exempt redirect cannot whitewash another segment's `rm` or a mutating word.
    */
   mutatingSegments: string[][];
-  /** interne : marque du segment en cours (remise à zéro à chaque flush) */
   segmentMutating: boolean;
 }
 
@@ -326,12 +197,12 @@ const SIMPLE_MUTATING: ReadonlySet<string> = new Set([
   "make", "gmake", "ninja", "eval", "npx",
 ]);
 
-/** Commandes dont les args non-flag sont des CHEMINS opérés (audit n°3 F1). */
+/** Args non-flag = chemins opérés. */
 const FILE_ARG_CMDS: ReadonlySet<string> = new Set([
   "rm", "rmdir", "mkdir", "mkfifo", "mknod", "touch", "truncate", "shred",
 ]);
 
-/** chmod et amis : premier opérande = mode/owner, le reste = chemins (F1). */
+/** chmod & co : premier opérande = mode/owner, le reste = chemins. */
 const MODE_ARG_CMDS: ReadonlySet<string> = new Set(["chmod", "chown", "chgrp", "setfacl"]);
 
 const PREFIX_WRAPPERS: ReadonlySet<string> = new Set([
@@ -355,10 +226,9 @@ const PIPE_INTERPRETERS: ReadonlySet<string> = new Set([
 const PYTHON_CMDS: ReadonlySet<string> = new Set(["python", "python3", "pypy", "pypy3"]);
 
 /**
- * Commands that merely READ stdin and can safely receive a heredoc body
- * (audit release C1): anything else fed by a heredoc is treated as executing
- * the body — the body is never scanned, so the segment is marked mutating.
- * `awk` is deliberately absent: `awk -f -` executes its stdin.
+ * Commands that merely READ stdin can safely receive a heredoc body; anything else fed by
+ * a heredoc is treated as executing the body — the body is never scanned, so the segment
+ * is marked mutating. `awk` is deliberately absent: `awk -f -` executes its stdin.
  */
 const SAFE_HEREDOC_READERS: ReadonlySet<string> = new Set([
   "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "jq", "wc", "sort", "uniq",
@@ -382,11 +252,10 @@ const GIT_READONLY: ReadonlySet<string> = new Set([
   "status", "diff", "diff-tree", "diff-files", "log", "show", "rev-parse", "ls-files",
   "ls-tree", "cat-file", "blame", "describe", "shortlog", "name-rev", "count-objects",
   "fsck", "verify", "grep", "reflog", "merge-base", "ls-remote",
-  // conditionnels (flags) : branch, tag, stash, remote, config, worktree
   "branch", "tag", "stash", "remote", "config", "worktree",
 ]);
 
-/** Déballeurs : créent/extraient des fichiers sur disque → mutants (audit p1d A20–A22). */
+/** Déballeurs : créent/extraient des fichiers sur disque → mutants. */
 const ARCHIVE_TOOLS: ReadonlySet<string> = new Set([
   "tar", "unzip", "7z", "7za", "7zr", "cpio", "ar", "dpkg-deb", "rpm2cpio",
 ]);
@@ -395,15 +264,15 @@ const COMPRESSORS: ReadonlySet<string> = new Set([
   "gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "lzma", "unlzma",
   "zstd", "unzstd", "lz4", "lzop",
 ]);
-/** Compilateurs/assembleurs : écrivent toujours un fichier de sortie (A24). */
+/** Compilateurs/assembleurs : écrivent toujours un fichier de sortie. */
 const COMPILERS: ReadonlySet<string> = new Set([
   "gcc", "g++", "cc", "c++", "clang", "clang++", "tcc", "zig", "rustc", "nasm", "ld", "as",
 ]);
-/** Gestionnaires de paquets mutants (read-only = FP assumé, A25). */
+/** Gestionnaires de paquets mutants (read-only = faux positif assumé). */
 const PKG_MANAGERS: ReadonlySet<string> = new Set([
   "apt", "apt-get", "dnf", "yum", "pacman", "uv", "poetry", "pipx",
 ]);
-/** Exécution distante : conservateur → mutant (la cible est hors zone, A23). */
+/** Exécution distante : conservateur → mutant (cible hors zone). */
 const REMOTE_EXEC: ReadonlySet<string> = new Set(["ssh", "scp", "sftp", "mosh"]);
 /** Toutes les commandes reconnues → normalise le préfixe GNU « g » (gsed→sed, gtar→tar). */
 const KNOWN_CMDS: ReadonlySet<string> = new Set([
@@ -424,7 +293,6 @@ function lastNonOption(args: string[]): string | undefined {
   return undefined;
 }
 
-/** Cible de redirection qui n'écrit aucun fichier. */
 function isDiscardTarget(t: string): boolean {
   return t === "" ? false : t.startsWith("&") || t === "/dev/null" || t === "-" || t === "/dev/tty";
 }
@@ -452,7 +320,6 @@ function findBacktick(cmd: string, from: number): number {
   return -1;
 }
 
-/** Fin de la parenthèse ouvrante à `open`, en ignorant quotes/échappements/backticks. -1 si rien. */
 function findMatchingParen(cmd: string, open: number): number {
   let depth = 0;
   let i = open;
@@ -477,11 +344,6 @@ function findMatchingParen(cmd: string, open: number): number {
   return -1;
 }
 
-/**
- * Lit un « mot » bash à partir de i (quotes, échappements, $(), backticks gérés ;
- * les substitutions sont analysées récursivement via scanCommand). Retourne le
- * texte déquoté et l'index de fin.
- */
 function readToken(cmd: string, i: number, scan: BashAnalysis, depth: number): { text: string; end: number } {
   let w = "";
   let k = i;
@@ -518,8 +380,8 @@ function readToken(cmd: string, i: number, scan: BashAnalysis, depth: number): {
       k = j; continue;
     }
     if (c === "$" && cmd[k + 1] === "'") {
-      // ANSI-C $'…' (audit p1d A11/A12) : on décode \xNN, \NNN (octal), \\, \' — le
-      // contenu décodé fait partie du mot (ex. payload de -c → analysé récursivement).
+      // ANSI-C $'…' : on décode \xNN, \NNN (octal), \\, \' — le contenu décodé fait
+      // partie du mot (ex. payload de -c → analysé récursivement).
       let j = k + 2;
       while (j < cmd.length) {
         const d = cmd[j];
@@ -559,26 +421,19 @@ function readToken(cmd: string, i: number, scan: BashAnalysis, depth: number): {
   return { text: w, end: k };
 }
 
-/** Saute un mot (cible de redirection/herestring), index de fin. */
 function skipWord(cmd: string, i: number): number {
   return readToken(cmd, i, { mutating: false, targets: [], detail: "" }, 0).end;
 }
 
-/**
- * Lit une redirection à partir de i (`>` ou `&>`). Une redirection d'écriture
- * (contient `>` et n'est pas un simple fd-dup `>&n`) rend la commande mutante et
- * enregistre sa cible (sauf cible discard : `&n`, /dev/null, `-`).
- */
+/** Read a redirect at i (`>` / `&>`). A write redirect marks the command mutating and
+ * records its target (discard targets excepted). `>& word` with a non-numeric word is a
+ * FILE write (`>& /etc/x` ≡ `> /etc/x`) — otherwise the gate would be bypassed. */
 function readRedirect(cmd: string, i: number, scan: BashAnalysis): number {
   let j = i;
   while (j < cmd.length && "<>&|".includes(cmd[j])) j++;
   const op = cmd.slice(i, j);
   while (j < cmd.length && (cmd[j] === " " || cmd[j] === "\t")) j++;
   const t = readToken(cmd, j, scan, 0);
-  // `2>&1` : pas d'écriture fichier. MAIS en bash `>& mot` ne duplique le fd
-  // que si `mot` est un NUMÉRO ; sinon c'est une redirection de fichier
-  // (`>& /etc/x` ≡ `> /etc/x`). Un target non numérique est donc une écriture
-  // (audit externe F1 — contournement vérifié du gate en conditions réelles).
   const isFdDup = (op === ">&" || op === ">>&") && /^\d+$/.test(t.text);
   if (op.includes(">") && !isFdDup) {
     if (!isDiscardTarget(t.text)) {
@@ -596,7 +451,6 @@ const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis, depth: number): void {
   if (words.length === 0) return; // segment « redirection seule » déjà marqué
   const w = words.slice();
-  // Déballe les wrappers (sudo/env/nice/…) et les assignments FOO=bar devant la commande.
   for (;;) {
     if (w.length === 0) return;
     const first = w[0];
@@ -611,13 +465,12 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
         const takesValue = OPTS_WITH_VALUE.has(opt) && !(lw === "time" && (opt === "-p" || opt === "-v"));
         if (takesValue && w.length > 0) {
           const val = w.shift() as string;
-          // env -S/--split-string : le contenu est une COMMANDE → analysé récursivement (A8/A9)
+          // env -S/--split-string : le contenu est une COMMANDE → analysé récursivement
           if (lw === "env" && (opt === "-s" || opt === "--split-string")) scanCommand(val, scan, depth + 1);
           // flock -c/--command : commande exécutée sous le lock
           if (lw === "flock" && (opt === "-c" || opt === "--command")) scanCommand(val, scan, depth + 1);
         }
       }
-      // valeurs positionnelles : timeout (durée), chrt (priorité), flock (fichier lock)
       if ((lw === "timeout" || lw === "chrt" || lw === "flock") && w.length > 0 && !w[0].startsWith("-")) w.shift();
       continue;
     }
@@ -630,9 +483,8 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
   if (cmd.length > 1 && cmd[0] === "g" && KNOWN_CMDS.has(cmd.slice(1))) cmd = cmd.slice(1);
   const args = w.slice(1);
 
-  // Audit release F2: unresolved variable indirection (`CMD=rm; $CMD -rf x`)
-  // hides the command word. Fail closed: a command word containing an
-  // expansion is treated as mutating — we cannot know what it resolves to.
+  // Command word containing a $ expansion (`CMD=rm; $CMD -rf x`): fail closed — we
+  // cannot know what it resolves to, so it is treated as mutating.
   if (cmd.includes("$")) {
     mark(scan, `unresolved command word (F2)`);
     return;
@@ -648,7 +500,7 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
     if (cmd === "tee") {
       for (const a of args) if (!a.startsWith("-")) scan.targets.push(a);
     } else if (cmd === "ln") {
-      // hard link : sans -s, la SOURCE compte aussi (ln hors-zone → zone = B1)
+      // ln sans -s : la SOURCE compte aussi (ln hors-zone → zone)
       const nonOpts = args.filter((a) => !a.startsWith("-"));
       const sym = args.includes("--symbolic") ||
         args.some((a) => a.startsWith("-") && !a.startsWith("--") && a.slice(1).includes("s"));
@@ -658,25 +510,23 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
         args.some((a) => a.startsWith("-") && !a.startsWith("--") && a.slice(1).includes("l")))) {
       for (const a of args) if (!a.startsWith("-")) scan.targets.push(a); // cp -l = hard link
     } else if (cmd === "install") {
-      // multi-cibles (A26/A27) : avec -d tous les args sont créés ; sinon tous sauf la source
+      // multi-cibles : avec -d tous les args sont créés ; sinon tous sauf la source
       const nonOpts = args.filter((a) => !a.startsWith("-"));
       const isD = args.includes("-d") || args.includes("--directory") ||
         args.some((a) => a.startsWith("-") && !a.startsWith("--") && a.slice(1).includes("d"));
       for (const t of isD ? nonOpts : nonOpts.slice(1)) scan.targets.push(t);
     } else if (cmd === "cp" || cmd === "mv" || cmd === "rsync") {
-      // Audit n°3 F1 : les SOURCES comptent — `mv /tmp/x .compagnon/y` détruit
-      // un chemin hors zone même si la destination est exempte.
+      // SOURCES count too: `mv /tmp/x .compagnon/y` destroys an out-of-zone path even
+      // when the destination is exempt.
       const nonOpts = args.filter((a) => !a.startsWith("-"));
       for (const src of nonOpts.slice(0, -1)) scan.targets.push(src);
       const last = lastNonOption(args);
       if (last) scan.targets.push(last);
     } else if (FILE_ARG_CMDS.has(cmd)) {
-      // F1 : les chemins opérés (rm/mkdir/touch/…) sont des cibles à part
-      // entière — `rm .compagnon/old.md` est exempté, `rm /tmp/x` ne l'est pas.
+      // Operated paths are targets in their own right: `rm .compagnon/old.md` is
+      // exempt, `rm /tmp/x` is not.
       for (const a of args) if (!a.startsWith("-")) scan.targets.push(a);
     } else if (MODE_ARG_CMDS.has(cmd)) {
-      // chmod/chown/… : le premier opérande non-flag est un mode/owner,
-      // le reste sont des chemins.
       const nonOpts = args.filter((a) => !a.startsWith("-"));
       for (const a of nonOpts.slice(1)) scan.targets.push(a);
     }
@@ -763,14 +613,14 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
     }
     return; // `bash script.sh` → fail-open (comme `node --test`)
   }
-  // in-place (-i collé ou séparé, ex. -i.bak) : perl/ruby -i réécrivent les fichiers (A16/A17)
+  // in-place (-i collé ou séparé, ex. -i.bak) : perl/ruby -i réécrivent les fichiers
   const inPlace = (a: string): boolean => a.startsWith("-") && a.length > 1 && a.slice(1).split(".")[0].includes("i");
   if (cmd === "perl" && (args.includes("-e") || args.includes("-pe") || args.some(inPlace))) { mark(scan, "perl -e/-i"); return; }
   if (cmd === "ruby" && (args.includes("-e") || args.some(inPlace))) { mark(scan, "ruby -e/-i"); return; }
   if (cmd === "php" && args.includes("-r")) { mark(scan, "php -r"); return; }
   if (cmd === "lua" && args.includes("-e")) { mark(scan, "lua -e"); return; }
   if (cmd === "awk" || cmd === "gawk" || cmd === "mawk") {
-    // conservateur : system( ou redirection > (hors >=) dans le programme → mutant (A13/A14)
+    // conservateur : system( ou redirection > (hors >=) dans le programme awk → mutant
     const all = args.join(" ");
     if (/system\s*\(/.test(all) || all.replace(/>=/g, "").includes(">")) mark(scan, "awk system()/redirection >");
     return;
@@ -794,7 +644,7 @@ function analyzeSegment(words: string[], inPipeline: boolean, scan: BashAnalysis
     return;
   }
   if (COMPRESSORS.has(cmd)) {
-    // mutant sauf sortie stdout (-c/--stdout) ou listage/test purs (A22)
+    // mutant sauf sortie stdout (-c/--stdout) ou listage/test purs
     const ro = args.some((a) => a === "-c" || a === "--stdout" || a === "--to-stdout" ||
       a === "-l" || a === "--list" || a === "-t" || a === "--test" || a === "--lint");
     if (!ro) mark(scan, `${cmd} (compresse/écrit un fichier)`);
@@ -921,14 +771,9 @@ function scanCommand(cmd: string, scan: BashAnalysis, depth: number): void {
   const pendingHeredocs: { delim: string; stripTabs: boolean }[] = [];
 
   const pushWord = () => { if (hasWord) { words.push(word); word = ""; hasWord = false; } };
-  // Audit externe n°3 (F1) : frontière d'attribution — les cibles poussées
-  // depuis le dernier flush appartiennent au segment qui se termine.
   let targetsMark = 0;
   const flushSegment = (afterPipe: boolean) => {
     pushWord();
-    // Les marks peuvent venir du niveau CHAR (redirections lues pendant
-    // l'accumulation) comme de analyzeSegment : on lit le flag APRÈS
-    // l'analyse, on le remet à zéro pour le segment suivant.
     analyzeSegment(words, inPipeline, scan, depth);
     if (scan.segmentMutating) scan.mutatingSegments.push(scan.targets.slice(targetsMark));
     targetsMark = scan.targets.length;
@@ -942,7 +787,7 @@ function scanCommand(cmd: string, scan: BashAnalysis, depth: number): void {
     if (c === " " || c === "\t" || c === "\r") { pushWord(); i++; continue; }
     if (c === "\n") {
       flushSegment(false);
-      // Consomme les corps d'heredoc (jamais parsés comme des commandes).
+      // Heredoc bodies are consumed, never parsed as commands.
       while (pendingHeredocs.length > 0 && i < n) {
         let j = i + 1;
         while (j < n && cmd[j] !== "\n") j++;
@@ -996,10 +841,8 @@ function scanCommand(cmd: string, scan: BashAnalysis, depth: number): void {
         const t = readToken(cmd, k, scan, depth);
         if (t.text) {
           pendingHeredocs.push({ delim: t.text, stripTabs });
-          // Audit release C1: a heredoc feeding a stdin-reading interpreter
-          // (bash / sh -s / python3 - / node / perl / ruby…) executes its body,
-          // which is never scanned. Deny conservatively unless the command is
-          // a known safe stdin reader.
+          // A heredoc feeding an interpreter (bash -s, python3 -, node, perl, ruby…)
+          // executes its body, which is never scanned → deny unless a safe stdin reader.
           const first = (words[0] ?? "").toLowerCase().split("/").pop() ?? "";
           if (!SAFE_HEREDOC_READERS.has(first)) mark(scan, `heredoc → ${first || "stdin"} (C1)`);
         }
@@ -1016,7 +859,6 @@ function scanCommand(cmd: string, scan: BashAnalysis, depth: number): void {
       i = skipWord(cmd, i + 1); // redirection d'entrée : non mutante
       continue;
     }
-    // mot (quotes/échappements/$()/backticks gérés par readToken)
     const t = readToken(cmd, i, scan, depth);
     word += t.text;
     hasWord = true;
@@ -1025,7 +867,6 @@ function scanCommand(cmd: string, scan: BashAnalysis, depth: number): void {
   flushSegment(false);
 }
 
-/** Analyse complète d'une commande bash (segments analysés un par un). */
 export function analyzeBashCommand(command: string): BashAnalysis {
   const scan: BashAnalysis = { mutating: false, targets: [], detail: "", mutatingSegments: [], segmentMutating: false };
   try {
@@ -1066,15 +907,11 @@ function mutationGate(state: GateState, toolName: string, detail: string): GateD
 }
 
 /**
- * Décision du gate. Mute le state (budget, ship expiré) — documenté.
- * - jamais de throw vers l'appelant (try/catch interne → fail-open, E3) ; budget et
- *   shipUntil corrompus bornés (D10 : budget clampé [0, MUTATION_BUDGET], ship ≤ 24 h,
- *   valeurs non finies → 0 / null).
- * - disabled / ship actif → allow (sans consommer de budget)
- * - tool d'écriture : chemin exempt → allow (sans budget) ; sinon budget/deny
- * - bash : non mutante → allow ; mutante → allow sans budget SEULEMENT si toutes
- *   les cibles d'écriture détectées sont exemptes ; sinon budget/deny
- * - tout le reste (read, grep, tools inconnus…) → allow (fail-open)
+ * Gate decision. Never throws to the caller (fail-open on internal error); corrupted
+ * budget/shipUntil are bounded (budget clamped [0, MUTATION_BUDGET], ship ≤ 24 h).
+ * Order: disabled or active ship → allow; write tool → allow if path exempt, else
+ * budget/deny; bash non-mutating → allow, mutating → allow without budget ONLY if every
+ * target of every mutating segment is exempt; everything else → allow (fail-open).
  */
 export function decide(
   state: GateState,
@@ -1106,7 +943,7 @@ function decideInner(
     ctx = { cwd: process.cwd(), pkgDir: "", now: Date.now() };
   }
   const now = typeof ctx.now === "number" && Number.isFinite(ctx.now) ? ctx.now : Date.now();
-  // bornes (D10) : état corrompu → valeurs sûres (fail-closed sur le budget)
+  // État corrompu → valeurs sûres (fail-closed sur le budget)
   if (typeof state.budget !== "number" || !Number.isFinite(state.budget)) state.budget = 0;
   else state.budget = Math.min(Math.max(state.budget, 0), MUTATION_BUDGET);
   if (state.shipUntil !== null && state.shipUntil !== undefined) {
@@ -1126,10 +963,9 @@ function decideInner(
     if (command.trim() === "") return { block: false };
     const a = analyzeBashCommand(command);
     if (!a.mutating) return { block: false };
-    // Audit externe n°3 (F1) : CHAQUE segment mutant doit prouver SES cibles
-    // exemptées. Avant, les cibles de tous les segments étaient mises en commun :
-    // `rm -rf /x > .compagnon/l` et `echo > .compagnon/l; rm -rf /x` passaient
-    // le gate armé (le redirect exempt blanchissait le mot mutant).
+    // EACH mutating segment must prove ITS OWN targets exempt: before, all segments'
+    // targets were pooled and `rm -rf /x > .compagnon/l` passed the armed gate (the
+    // exempt redirect whitewashed the mutating word).
     const exemptAll = a.mutatingSegments.length > 0 &&
       a.mutatingSegments.every((ts) => ts.length > 0 && ts.every((t) => isPathExempt(t, ctx.cwd, ctx.pkgDir)));
     if (exemptAll) return { block: false }; // toutes les cibles de tous les segments mutants sont exemptées
@@ -1162,14 +998,10 @@ export interface GateHandle {
 }
 
 /**
- * Enregistre le gate sur `pi.on("tool_call")`.
- * - garde fail-open GLOBAL : try/catch → undefined (une erreur du gate ne bloque
- *   jamais la session ; « tool_call errors block the tool » côté pi est ainsi évité).
- * - deny uniquement sur décision explicite de decide().
- * - `isToolCallEventType` (package pi) est résolu par import dynamique paresseux ;
- *   fallback local identique (`event.toolName === name`) pour rester chargeable en
- *   node pur sans le package pi.
- * - aucun dialog, aucune UI : même comportement TUI/print/json/rpc (doc/08).
+ * Register the gate on `pi.on("tool_call")`: global fail-open (try/catch → undefined — a
+ * gate error must never block the session), deny only on an explicit decide(); the pi
+ * `isToolCallEventType` is resolved by lazy dynamic import with an identical local
+ * fallback (loadable in pure node). No dialog, no UI (doc/08).
  */
 export function registerGate(pi: ExtensionAPI, handle: GateHandle): void {
   let narrow: ((name: string, event: unknown) => boolean) | null = null;

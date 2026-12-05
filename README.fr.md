@@ -95,7 +95,7 @@ Détail complet : [`doc/01-PARCOURS-SESSION.md`](doc/01-PARCOURS-SESSION.md)
 
 | Niveau | Quand | Comment |
 |---|---|---|
-| 1. **Terminal hc** | `hc` dispo | `hc run --bg --name compagnon-builder-<pid>-N pi -na --agent-dir <tmp> "<étape>"` → `hc wait` + `hc read --json` → `git diff` → validation. Pane Herdr si Herdr tourne, sinon CLI. Un watchdog de démarrage (30 s) remet l'étape en pending quand le child ne peut pas s'authentifier, au lieu d'attendre 15 min. |
+| 1. **Terminal hc** | `hc` dispo | `hc run --bg --name compagnon-builder-<pid>-N pi -na --agent-dir <tmp> "<étape>"` → `hc wait` + `hc read --json` → `git diff` → validation. Pane Herdr si Herdr tourne, sinon CLI. Un watchdog de démarrage remet l'étape en pending dès que le child imprime une erreur provider (quelques secondes), et jamais au-delà de 90 s sans tour, au lieu d'attendre 15 min. |
 | 2. **Subagent pi bundlé** | hc indispo | Spawn interne `pi --mode json -p --no-session -na --agent-dir <tmp> --append-system-prompt <compagnon-builder>` → process pi isolé → diff → validation. |
 | 3. **Agent principal** | Aucun spawn possible | Il code inline (équivalent au niveau 1 du dial). |
 

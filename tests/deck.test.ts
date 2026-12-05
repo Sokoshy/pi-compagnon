@@ -1,43 +1,10 @@
 /**
- * Deck + SM-2 + concepts — port of learn-with-claude `test/learn.test.js`
- * (MIT, Copyright (c) 2026 Khalid Baba) to the pure module `extensions/deck.ts`,
- * plus the tests doc/06 adds on top of lwc: the `concepts.json` derivation,
- * a corrupt-deck quarantine, atomic saves, and the cross-project deck.
- *
- * What is ported 1:1 (same assertions, lwc order):
- *  - lesson → quiz → missed answer becomes a flashcard due in 10 min, once;
- *  - SM-2 intervals grow and `again` resets;
- *  - due cards + progress stats (lessons, first-try accuracy, streak, weakest
- *    topics);
- *  - a live lesson never leaks the answer before the learner answered;
- *  - dashboard answers are reported back to the agent exactly once
- *    (`takeUnreported`), in-chat answers are not;
- *  - one live lesson per project, and a finished lesson stays 2 hours.
- *
- * What is adapted:
- *  - the frozen generation of lwc's `mode.json` (excluded from the port:
- *    `mode` belongs to config.ts) is not replaced by a fake mode; the test
- *    asserts `progress()` does NOT invent a `mode` key instead;
- *  - lwc's first three tests share one store (they build on each other); here
- *    they share one temp deck, and every other test gets a fresh directory so
- *    an assertion can never depend on test order;
- *  - the dashboard/MCP/hooks tests of lwc target the server and the CLI, which
- *    are separate bricks (server.ts, index.ts): their deck-level invariants
- *    (no answer leak, report-once) are covered here on the pure module.
- *
- * Added by this task (doc/06, doc/10 §Phase 3):
- *  - `deriveConcepts` levels with the exact doc/06 thresholds, `since`,
- *    `firstTry` (including `null`), the learning-zone rule and the `missed` tag;
- *  - `writeConcepts` flushes `concepts.json` atomically, never rewrites the deck;
- *  - corrupt deck → empty deck + `deck.json.bak` (the next corruption does not
- *    erase the first snapshot); a parsable-but-partial deck is repaired;
- *  - atomic save: no `.tmp` left behind, a failed rename keeps the old deck;
- *  - two projects in ONE global deck file (cross-project by construction).
- *
- * Every test works in `fs.mkdtempSync(...)`: the real `~/.compagnon/` is
- * never read nor written.
- *
- * Run: `node --test tests/deck.test.ts`
+ * Deck + SM-2 + concepts — port of learn-with-claude's test/learn.test.js (MIT,
+ * Khalid Baba) onto pure extensions/deck.ts, plus doc/06's additions: concepts.json
+ * derivation, corrupt-deck quarantine, atomic saves, cross-project deck. Ported
+ * 1:1: miss → flashcard due in 10 min, SM-2, due cards, no answer leak, report-once,
+ * one live lesson per project. Tests use fs.mkdtempSync only: the real
+ * ~/.compagnon/ is never touched. Run: `node --test tests/deck.test.ts`
  */
 
 import { after, test } from "node:test";
@@ -730,7 +697,7 @@ test("deck.ts stays pure: no home directory, no env, no pi import", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Audit externe F2 : le deck GLOBAL est écrit par plusieurs process (deux
+// Le deck GLOBAL est écrit par plusieurs process (deux
 // sessions pi, le dashboard réutilisé). Sans verrou, load-modify-save en
 // parallèle = last-writer-wins → réponses et leçons perdues.
 // ---------------------------------------------------------------------------

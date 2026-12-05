@@ -1,14 +1,10 @@
 /**
- * Port of vibe-wise `tests/test_session_start.py` (MIT, Copyright (c) 2026
- * Noah Kim) to the pure modules of pi-compagnon.
- *
- * The Python suite runs the real SessionStart hook as a subprocess. Here the
- * hook glue does not exist yet (it lands with `extensions/index.ts`), so these
- * tests drive the pure functions the hook will call:
- * `discoverStateDir` / `profileIsActive` / `gitRoot` / `defaultStateDir` /
- * `hasPendingDecision` (state.ts) and `buildRestoreMessage` (restore.ts).
- *
- * Run: `node --test tests/state.test.ts`
+ * Port of vibe-wise `tests/test_session_start.py` (MIT, Noah Kim) to the pure
+ * modules: the SessionStart hook (extensions/index.ts) will drive the pure
+ * functions tested here — discoverStateDir / profileIsActive / gitRoot /
+ * defaultStateDir / hasPendingDecision (state.ts), buildRestoreMessage
+ * (restore.ts) — plus config.ts's global ~/.compagnon/pi store + one-time
+ * legacy migration. Run: `node --test tests/state.test.ts`
  */
 
 import { test } from "node:test";
@@ -111,7 +107,6 @@ function snapshot(dir: string): Record<string, string> {
   return out;
 }
 
-/** The restoration text for a project's state directory. */
 function restoreFor(stateDir: string): string {
   return buildRestoreMessage(stateDir, SKILL_DIR);
 }

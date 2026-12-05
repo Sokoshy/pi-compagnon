@@ -1,78 +1,10 @@
 /**
- * Global SM-2 deck + derived concept levels — a pure module.
- *
- * Faithful TypeScript port of learn-with-claude `mcp/store.js` (MIT, Copyright
- * (c) 2026 Khalid Baba, see THIRD-PARTY-NOTICES.md), minus the parts pi owns
- * elsewhere, plus the one thing doc/06 adds on top: `concepts.json`.
- *
- * Owns `~/.compagnon/pi/deck.json` — ONE deck for every project (doc/03
- * §Deux emplacements, doc/06 §Deck SM-2 global): lessons, flashcards, quizzes,
- * activity. Quizzes are always graded here (`answerQuiz`), whether the answer
- * came from the chat (`source: "agent"`) or the local dashboard
- * (`source: "dashboard"`); a dashboard answer nobody has heard about yet is
- * handed back once by `takeUnreported()` (doc/06: "jamais deux fois le même
- * item"). SM-2 itself is `schedule()` — the exact lwc arithmetic, "lower fast,
- * raise slowly": `again` drops the card to 10 minutes with ease −0.2 (floor
- * 1.3), `hard` ×1.2, `good`/`easy` grow the interval and move the ease ±0.15.
- *
- * `deriveConcepts()` labels the learner's state per tag from the deck alone
- * (doc/06 §concepts.json): `exposed` / `shaky` / `solid`, with `since` (days
- * since the tag's first activity) and `firstTry` (honest first-answer rate).
- * `writeConcepts()` flushes that derivation atomically. No wiki, no manual
- * concept file: the data decides, the label follows.
- *
- * Contract: doc/06-DASHBOARD-ET-SM2.md EN ENTIER (§Deck, §concepts),
- * doc/03 §Deux emplacements, doc/09 (deck.ts is pure, tested).
- * Constraints (doc/09): pure — `node:*` built-ins plus the relative
- * `./config.ts` (`compagnonDir()`); no pi/TypeBox import, no side effect at
- * import time, no LLM. Erasable-only TypeScript.
- *
- * Deliberate decisions (proposed as D22 in tasks/decisions.md; doc/06 read by
- * function):
- * - **`dir` is an explicit parameter** (first for mutators, optional and
- *   defaulting to `compagnonDir()` for `deckFilePath`/`loadDeck`/`saveDeck`),
- *   never `process.env.LEARN_HOME`: our settings live in `config.json`
- *   (config.ts, D13). Tests inject `fs.mkdtempSync(...)`, so the real
- *   `~/.compagnon/pi/` is never touched.
- * - **No `mode`** and no agents: lwc's `getMode`/`setMode` and the dashboard
- *   header (`setAgent`, `getAgents`, `agentStamp`) are excluded — `mode` is
- *   config.ts's, the header does not exist here. `progress()` therefore never
- *   sets its optional `mode` field; the caller merges `loadConfig().mode`.
- *   `progress()` still returns the whole lwc stats block, `insights` included.
- * - **`Card.firstTry: boolean | null`** (our addition, doc/06 §Deck): the
- *   learner's FIRST answer to the quiz the card came from, for miss-cards;
- *   `null` for ordinary cards. It feeds `deriveConcepts().firstTry` together
- *   with the quizzes' first attempts — without it a tag that only has cards
- *   could never reach `solid`.
- * - **`createLesson(dir, input, cwd)`** takes the project directory instead of
- *   reading `process.cwd()` (same rule as the port: `project = basename(cwd)`).
- * - **`schedule(card, grade, now?)` mutates and returns the card** (exact lwc
- *   port; `gradeCard` schedules the loaded card in place).
- * - **`dueCards(dir, { ..., now? })`** accepts an injected clock so tests pick
- *   "before/after the 10-minute lapse" deterministically; same for
- *   `liveLessons`/`progress`/`deriveConcepts`/`writeConcepts` (`now`).
- * - **Tolerant load**: absent deck → empty deck; a deck that does not parse (or
- *   is not a JSON object) → empty deck AND the corrupt file is quarantined as
- *   `deck.json.bak` (`deck.json.bak.2`, … if one already exists) so nothing is
- *   lost. A deck that parses is repaired field by field with defaults
- *   (config.ts's philosophy) instead of being thrown away: a truncated or
- *   hand-edited deck keeps every readable lesson/card/quiz.
- *
- * Error policy (documented because it differs between data paths):
- * - INPUT validation THROWS, exactly like lwc ("Each flashcard needs …",
- *   "chosen_index must be …", "Unknown lesson_id …"): the glue tool handler
- *   catches and reports the message to the model.
- * - `saveDeck()` THROWS when the deck cannot be written. The deck is the
- *   source of truth (doc/09 §Persistance); losing a graded card silently is
- *   worse than a surfaced error, and every caller is a tool/dashboard handler
- *   that already catches. Writes are atomic (fully written temp file + fsync +
- *   rename) and the temp file is removed on failure.
- * - `loadDeck()` NEVER throws. `writeConcepts()` never throws either: concepts
- *   are derived, regenerable data flushed on `turn_end` — a failed flush must
- *   never break a turn.
- *
- * Nothing here runs on a hot path of a coding session: the module is called by
- * the compagnon_* tools and the dashboard handler only.
+ * Global SM-2 deck + derived concept levels — pure module. Owns `~/.compagnon/pi/deck.json`
+ * (ONE deck for every project, doc/03): lessons, cards, quizzes, activity; grading only via
+ * `answerQuiz`; SM-2 = `schedule()` (lwc-exact: again → 10 min & ease −0.2 floor 1.3, hard ×1.2,
+ * good ×ease, easy ×ease×1.3 & ease +0.15); tags labeled from the deck alone (`deriveConcepts`).
+ * Contract: doc/06-DASHBOARD-ET-SM2.md EN ENTIER. Constraints (doc/09): pure — `node:*` +
+ * `./config.ts` only, no pi import, no import-time side effect, erasable-only TS.
  */
 
 import crypto from "node:crypto";
@@ -85,31 +17,24 @@ import { compagnonDir } from "./config.ts";
 // 1. Deck shape (doc/06 §Deck, the JSON written to ~/.compagnon/pi/deck.json)
 // ===========================================================================
 
-/** Deck file name inside the global directory. */
 export const DECK_FILE_NAME = "deck.json";
-/** Derived concept-levels file name inside the global directory (doc/06). */
 export const CONCEPTS_FILE_NAME = "concepts.json";
-/** Schema version stamped on a fresh deck (same number as lwc's). */
 export const DECK_VERSION = 1;
-/** Tag added to the flashcard a missed quiz answer creates; never a concept. */
 export const MISSED_TAG = "missed";
 /** Quiz kinds (doc/06: predict before the code, check on a concept, diff on a real diff). */
 export const QUIZ_KINDS = ["predict", "check", "diff"] as const;
 export type QuizKind = (typeof QUIZ_KINDS)[number];
 /** SM-2 grades, dashboard keys 1-4, in lwc's order. */
 export type Grade = "again" | "hard" | "good" | "easy";
-/** Where an answer came from: the chat tool (`compagnon_answer`) or the dashboard. */
 export type QuizSource = "agent" | "dashboard";
 
 const GRADES: Record<Grade, number> = { again: 0, hard: 1, good: 2, easy: 3 };
-/** Cap du journal d'activité (lwc). Exporté : capture.ts n'a plus de miroir (audit n°3 F6). */
+/** Cap du journal d'activité (lwc). */
 export const ACTIVITY_CAP = 5000;
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
-/** A missed answer comes back in 10 minutes (doc/06 §Grading). */
 const LAPSE_DELAY_MS = 10 * MINUTE_MS;
-/** A finished lesson stays on the Live tab for 2 hours (lwc, doc/06 §Onglets). */
 const LIVE_WINDOW_MS = 2 * 60 * MINUTE_MS;
 
 const DEFAULT_EASE = 2.5;
@@ -123,7 +48,6 @@ export const SHAKY_ACCURACY = 0.6;
 /** `solid` needs at least this first-answer rate (doc/06). */
 export const SOLID_ACCURACY = 0.8;
 
-/** One flashcard (doc/06 §Deck + `firstTry`, our addition). */
 export interface Card {
   id: string;
   lessonId: string;
@@ -137,16 +61,13 @@ export interface Card {
   reviews: number;
   lapses: number;
   createdAt: number;
-  /** Epoch ms when the card is due. */
   due: number;
   lastReviewed: number | null;
-  /** Set on a card created from a missed quiz: that quiz's id. */
   fromQuiz?: string;
   /** First answer to the linked quiz (miss-cards); `null` for ordinary cards. */
   firstTry: boolean | null;
 }
 
-/** One attempt at a quiz. `reported` is false until the agent has been told. */
 export interface QuizAttempt {
   at: number;
   chosen: number;
@@ -155,7 +76,6 @@ export interface QuizAttempt {
   reported: boolean;
 }
 
-/** One quiz item of a lesson. */
 export interface Quiz {
   id: string;
   lessonId: string;
@@ -168,18 +88,15 @@ export interface Quiz {
   tags: string[];
   createdAt: number;
   attempts: QuizAttempt[];
-  /** Additive capture field: the quiz was presented in chat (capture.ts). */
   seen?: boolean;
 }
 
-/** One walkthrough entry: what changed, where, and why (doc/06 §Live). */
 export interface LessonChange {
   file?: string;
   what: string;
   why: string;
 }
 
-/** A concept note attached to a lesson (doc/06 §Live). */
 export interface LessonNote {
   id: string;
   title: string;
@@ -187,7 +104,6 @@ export interface LessonNote {
   createdAt: number;
 }
 
-/** One lesson; `project` is the basename of the project directory. */
 export interface Lesson {
   id: string;
   title: string;
@@ -204,19 +120,15 @@ export interface Lesson {
   /** Concepts named during the lesson (Design checkpoint coverage rule). */
   concepts: string[];
   notes: LessonNote[];
-  /** Additive capture field: when the learner approved this step (capture.ts). */
   stepApprovedAt?: number;
 }
 
-/** One learning event, kept for the streak and the 14-day chart. */
 export interface ActivityEntry {
   at: number;
-  /** UTC day key `YYYY-MM-DD` (as lwc: `toISOString().slice(0, 10)`). */
   day: string;
   kind: string;
 }
 
-/** The whole global deck. */
 export interface DeckData {
   version: number;
   lessons: Lesson[];
@@ -225,14 +137,12 @@ export interface DeckData {
   activity: ActivityEntry[];
 }
 
-/** Score of one lesson's quizzes (doc/06 §Quiz, partial allowed). */
 export interface LessonScore {
   answered: number;
   correctFirstTry: number;
   total: number;
 }
 
-/** Live-tab quiz: the answer is present only once the learner answered. */
 export interface LiveQuiz {
   id: string;
   kind: QuizKind;
@@ -247,14 +157,12 @@ export interface LiveQuiz {
   } | null;
 }
 
-/** One lesson as the Live tab shows it. */
 export interface LiveLesson extends Lesson {
   quizzes: LiveQuiz[];
   cards: number;
   score: LessonScore;
 }
 
-/** One day of the 14-day activity chart (oldest first, today last). */
 export interface DayInsight {
   day: string;
   correct: number;
@@ -262,7 +170,6 @@ export interface DayInsight {
   reviews: number;
 }
 
-/** Per-topic stats: honest first-try accuracy and where the learner stands now. */
 export interface TopicInsight {
   tag: string;
   answered: number;
@@ -273,7 +180,6 @@ export interface TopicInsight {
   accuracy: number;
 }
 
-/** "Force mémoire" buckets (doc/06 §Progress). */
 export interface MemoryBuckets {
   new: number;
   learning: number;
@@ -281,7 +187,6 @@ export interface MemoryBuckets {
   mature: number;
 }
 
-/** Progress-tab data (lwc `insights()`). */
 export interface Insights {
   days: DayInsight[];
   topics: TopicInsight[];
@@ -292,7 +197,6 @@ export interface Insights {
   answered14: number;
 }
 
-/** Progress summary (lwc `progress()` minus the mode it borrowed from config). */
 export interface ProgressSummary {
   lessons: number;
   cards: number;
@@ -305,14 +209,12 @@ export interface ProgressSummary {
   insights: Insights;
   recent_lessons: { id: string; title: string; project: string; score: LessonScore }[];
   /**
-   * Declared only because doc/06 inherited the key from lwc: this module never
-   * sets it — `mode` belongs to `config.ts` (D13). The caller merges
-   * `loadConfig().mode` into the value handed to the dashboard/widget.
+   * Inherited from lwc's doc/06 key but never set here — `mode` belongs to config.ts;
+   * the caller merges `loadConfig().mode` into the dashboard value.
    */
   mode?: string;
 }
 
-/** Derived concept state (doc/06 §concepts.json). */
 export type ConceptLevel = "exposed" | "shaky" | "solid";
 
 export interface ConceptState {
@@ -329,12 +231,10 @@ export interface ConceptState {
 // 2. Paths, tolerant load, atomic save
 // ===========================================================================
 
-/** Deck path for `dir` (defaults to `~/.compagnon/pi/deck.json`). */
 export function deckFilePath(dir: string = compagnonDir()): string {
   return path.join(dir, DECK_FILE_NAME);
 }
 
-/** Derived concepts path for `dir` (defaults to `~/.compagnon/pi/concepts.json`). */
 export function conceptsFilePath(dir: string = compagnonDir()): string {
   return path.join(dir, CONCEPTS_FILE_NAME);
 }
@@ -372,10 +272,8 @@ function emptyDeck(): DeckData {
 }
 
 /**
- * Move a deck that cannot be parsed out of the way: `deck.json.bak`, then
- * `deck.json.bak.2`, `deck.json.bak.3`… so a second corruption never erases
- * the first snapshot. Best effort: a failure keeps the corrupt file in place
- * and only means the next load quarantines it again.
+ * Unparsable deck → moved aside (`deck.json.bak`, then `.bak.2`, `.bak.3`…): a second
+ * corruption never erases the first snapshot. Best effort: on failure the file stays.
  */
 function quarantineDeck(file: string): void {
   try {
@@ -388,11 +286,9 @@ function quarantineDeck(file: string): void {
     for (let n = 2; fs.existsSync(target); n += 1) target = `${file}.bak.${n}`;
     fs.renameSync(file, target);
   } catch {
-    // Best effort: load still returns an empty deck.
   }
 }
 
-/** One card, repaired with defaults (a card without an id is unusable: dropped). */
 function normalizeCard(raw: unknown): Card | null {
   if (!isEmptyObject(raw) || typeof raw.id !== "string" || !isSafeId(raw.id)) return null;
   const createdAt = finite(raw.createdAt) ?? 0;
@@ -426,9 +322,8 @@ function normalizeAttempt(raw: Record<string, unknown>): QuizAttempt {
   };
 }
 
-/** One quiz, repaired with defaults. An out-of-range answer index drops the
- * quiz entirely: clamping to 0 would silently teach that option 0 is correct
- * (audit externe, même famille que M1 — un deck hostile ne doit pas tromper). */
+/** One quiz, repaired with defaults. An out-of-range answerIndex drops the whole quiz:
+ * clamping to 0 would silently teach that option 0 is correct — a hostile deck must not trick. */
 function normalizeQuiz(raw: unknown): Quiz | null {
   if (!isEmptyObject(raw) || typeof raw.id !== "string" || !isSafeId(raw.id)) return null;
   const options = strList(raw.options);
@@ -460,7 +355,6 @@ function normalizeNote(raw: Record<string, unknown>): LessonNote {
   return { id: str(raw.id), title: str(raw.title), body: str(raw.body), createdAt: finite(raw.createdAt) ?? 0 };
 }
 
-/** One lesson, repaired with defaults (an id is required: dropped otherwise). */
 function normalizeLesson(raw: unknown): Lesson | null {
   if (!isEmptyObject(raw) || typeof raw.id !== "string" || !isSafeId(raw.id)) return null;
   const createdAt = finite(raw.createdAt) ?? 0;
@@ -493,7 +387,6 @@ function normalizeActivity(raw: unknown): ActivityEntry | null {
   return { at, day, kind };
 }
 
-/** Field-by-field repair of a parsed deck (config.ts's tolerant philosophy). */
 function normalizeDeck(raw: Record<string, unknown>): DeckData {
   return {
     version: count(raw.version) > 0 ? count(raw.version) : DECK_VERSION,
@@ -504,25 +397,21 @@ function normalizeDeck(raw: Record<string, unknown>): DeckData {
   };
 }
 
-/**
- * Deck from disk. Tolerant by contract (doc/06): a missing deck is an empty
- * deck; an unreadable or non-object one is quarantined (`.bak`) and treated as
- * empty; a parsable-but-partial deck is repaired with defaults. Never throws.
- */
+/** Deck from disk, tolerant by contract (doc/06): missing/unreadable or unparsable → empty
+ * deck (unparsable is quarantined as `.bak`); parsable-but-partial → repaired field by field. Never throws. */
 export function loadDeck(dir: string = compagnonDir()): DeckData {
   const file = deckFilePath(dir);
   let text: string;
   try {
-    // Audit release M4: a hostile multi-hundred-MB deck must not stall the
-    // event loop in a synchronous parse — cap like a corrupt file.
+    // A hostile multi-hundred-MB deck must not stall the event loop in a synchronous
+    // parse — treated like a corrupt file (quarantined, empty deck).
     if (fs.statSync(file).size > 8 * 1024 * 1024) {
       quarantineDeck(file);
       return emptyDeck();
     }
     text = fs.readFileSync(file, "utf8");
   } catch {
-    // Absent (first run) or unreadable (permissions): empty, nothing moved —
-    // an unreadable file is not a corrupt one.
+    // Absent (first run) or unreadable (permissions): empty deck, nothing moved — unreadable ≠ corrupt.
     return emptyDeck();
   }
   let parsed: unknown;
@@ -539,12 +428,8 @@ export function loadDeck(dir: string = compagnonDir()): DeckData {
   return normalizeDeck(parsed);
 }
 
-/**
- * Write `data` to `file` atomically: a sibling temp file is fully written,
- * fsynced and renamed over the target, and removed if anything fails.
- * Throws on failure (see the header: the caller decides what a write error
- * means).
- */
+/** Atomic write, in this order: sibling temp file fully written + fsynced → renamed over
+ * the target → temp removed on failure. Throws on failure (the caller decides what a write error means). */
 function writeAtomic(file: string, data: string): void {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
@@ -566,28 +451,20 @@ function writeAtomic(file: string, data: string): void {
       try {
         fs.rmSync(tmp, { force: true });
       } catch {
-        // Best effort: the next save uses a fresh temp name.
       }
     }
   }
 }
 
-/** Persist the deck atomically (creates the global directory when needed). */
 export function saveDeck(db: DeckData, dir: string = compagnonDir()): void {
   writeAtomic(deckFilePath(dir), `${JSON.stringify(db, null, 2)}\n`);
 }
 
 /**
- * Verrou inter-processus consultatif (audit externe F2). Le deck est GLOBAL :
- * deux sessions pi dans deux projets — et le dashboard d'un autre process —
- * écrivent le même deck.json. Sans verrou, load-modify-save en parallèle est
- * last-writer-wins : une réponse notée, voire une leçon entière, disparaît.
- *
- * - `mkdir` exclusif : atomique sur POSIX et Windows (`EEXIST` = déjà tenu) ;
- * - attente bornée (`LOCK_TIMEOUT_MS`) : les mutations durent quelques ms ;
- * - verrou abandonné (`LOCK_STALE_MS`, process crashé) → récupéré ;
- * - à l'échéance on procède SANS verrou : l'apprentissage ne bloque jamais
- *   une session (doc/09) — une écriture concurrente vaut mieux qu'un échec.
+ * Advisory inter-process lock on the GLOBAL deck: without it, parallel load-modify-save
+ * is last-writer-wins and a graded answer disappears. `mkdir` is atomic (EEXIST = held),
+ * bounded wait (LOCK_TIMEOUT_MS), stale lock (LOCK_STALE_MS, crashed process) recovered;
+ * on timeout we proceed WITHOUT the lock — learning never blocks a session (doc/09).
  */
 const LOCK_STALE_MS = 5_000;
 const LOCK_TIMEOUT_MS = 500;
@@ -609,7 +486,6 @@ export function withDeckLock<T>(dir: string, fn: () => T): T {
 				try {
 					fs.rmSync(lockDir, { recursive: true, force: true });
 				} catch {
-					/* déjà parti */
 				}
 			}
 		} catch (e) {
@@ -643,8 +519,7 @@ function mutate<T>(dir: string, fn: (db: DeckData) => T): T {
 // 3. Small helpers (ids, activity, grades)
 // ===========================================================================
 
-/** `card_1a2b3c4d`: 4 random bytes, same shape as lwc. */
-/** Audit release M1: ids reach HTML attributes — restrict them to a plain charset. */
+/** Ids reach HTML attributes — restrict them to a plain charset (injection). */
 function isSafeId(id: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id);
 }
@@ -653,19 +528,16 @@ function newId(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(4).toString("hex")}`;
 }
 
-/** UTC day key, as lwc: streaks and charts are timezone-stable. */
-/** Clé de jour UTC — streaks et graphes stables par fuseau. Exporté (F6). */
+/** UTC day key — streaks and charts stay timezone-stable (lwc). */
 export function dayKey(now: number): string {
   return new Date(now).toISOString().slice(0, 10);
 }
 
-/** Journalise une entrée d'activité (cap 5000). Exporté (F6). */
 export function logActivity(db: DeckData, kind: string, now: number): void {
   db.activity.push({ at: now, day: dayKey(now), kind });
   if (db.activity.length > ACTIVITY_CAP) db.activity = db.activity.slice(-ACTIVITY_CAP);
 }
 
-/** Score of one lesson: answered quizzes, first-try successes, all quizzes. */
 export function lessonScore(db: DeckData, lessonId: string): LessonScore {
   const quizzes = db.quizzes.filter((q) => q.lessonId === lessonId);
   const answered = quizzes.filter((q) => q.attempts.length > 0);
@@ -688,10 +560,7 @@ export interface CreateLessonInput {
   tags?: string[];
 }
 
-/**
- * Create a live lesson. `cwd` is the project directory; `project` defaults to
- * its basename (doc/06: "les leçons portent `project` = basename(cwd)").
- */
+/** Create a live lesson; `project` defaults to `basename(cwd)` (doc/06). */
 export function createLesson(dir: string, input: CreateLessonInput, cwd: string): Lesson {
   if (!input.title) throw new Error('"title" is required.');
   const now = Date.now();
@@ -752,7 +621,6 @@ export interface AddItemsResult {
   quizzes: Quiz[];
 }
 
-/** Build one flashcard; `dueIn` is the first due delay (a day, or 10 min for a miss). */
 function makeCard(lessonId: string, input: FlashcardInput, now: number, dueIn: number = DAY_MS): Card {
   if (!input.front || !input.back) throw new Error('Each flashcard needs "front" and "back".');
   return {
@@ -809,7 +677,6 @@ function findLesson(db: DeckData, lessonId: string): Lesson {
   return lesson;
 }
 
-/** Append notes, cards and quizzes to a live lesson (lwc `add_learning_items`). */
 export function addItems(dir: string, input: AddItemsInput): AddItemsResult {
   const now = Date.now();
   return mutate(dir, (db) => {
@@ -846,10 +713,8 @@ export interface CompleteLessonResult {
   cards: number;
 }
 
-/**
- * Close a lesson and return its recap (doc/06 §Invariants: the recap renders a
- * partial score — a session that never answered everything still completes).
- */
+/** Close a lesson and return its recap — a partial score still completes (doc/06
+ * §Invariants: a session that never answered everything can finish). */
 export function completeLesson(dir: string, input: CompleteLessonInput): CompleteLessonResult {
   return mutate(dir, (db) => {
     const lesson = findLesson(db, input.lesson_id);
@@ -883,7 +748,6 @@ export function completeLesson(dir: string, input: CompleteLessonInput): Complet
 export interface AnswerQuizInput {
   quiz_id: string;
   chosen_index: number;
-  /** Defaults to "agent"; the dashboard passes "dashboard". */
   source?: QuizSource;
 }
 
@@ -893,16 +757,14 @@ export interface AnswerQuizResult {
   correct_index: number;
   correct_answer: string;
   explanation: string;
-  /** Id of the flashcard the miss created; `null` if none (or already created). */
   created_flashcard: string | null;
   lesson_score: LessonScore;
 }
 
 /**
- * Grade one answer — the ONLY grading path (the server and `compagnon_answer` both
- * call it). A missed question becomes a flashcard due in 10 minutes
- * (doc/06 §Grading), once per quiz: the card remembers `fromQuiz`, so a retry
- * never duplicates it.
+ * Grade one answer — the ONLY grading path (server and `compagnon_answer` both call it).
+ * A miss becomes a flashcard due in 10 minutes (doc/06 §Grading), once per quiz: the card
+ * remembers `fromQuiz`, so a retry never duplicates it.
  */
 export function answerQuiz(dir: string, input: AnswerQuizInput): AnswerQuizResult {
   const now = Date.now();
@@ -914,7 +776,6 @@ export function answerQuiz(dir: string, input: AnswerQuizInput): AnswerQuizResul
       throw new Error(`chosen_index must be between 0 and ${quiz.options.length - 1}.`);
     }
     const correct = input.chosen_index === quiz.answerIndex;
-    // Dashboard answers are handed back to the agent later (takeUnreported).
     quiz.attempts.push({ at: now, chosen: input.chosen_index, correct, source, reported: source !== "dashboard" });
     logActivity(db, correct ? "quiz_correct" : "quiz_wrong", now);
 
@@ -956,13 +817,10 @@ export interface UnreportedAnswer {
 }
 
 /**
- * Dashboard answers the agent has not heard about yet; marks them reported so
- * the same item is NEVER handed back twice (doc/06 §Deck: `takeUnreported()`).
- *
- * Deliberate deviation from lwc: the deck is written only when something was
- * actually reported. This runs in `before_agent_start`, and a no-op rewrite of
- * the deck must not be able to fail (read-only disk) on a turn that has nothing
- * to report — learning never blocks a session (doc/09, doc/10).
+ * Dashboard answers the agent has not heard about yet; marks them reported so the same
+ * item is NEVER handed back twice (doc/06). Deviation from lwc: the deck is written only
+ * when something was actually reported — this runs in `before_agent_start`, and a no-op
+ * rewrite must not fail on a read-only disk (learning never blocks a session, doc/09).
  */
 export function takeUnreported(dir: string): UnreportedAnswer[] {
   return withDeckLock(dir, (): UnreportedAnswer[] => {
@@ -1021,11 +879,9 @@ export interface DueCardsOptions {
   limit?: number;
   tag?: string;
   include_upcoming?: boolean;
-  /** Clock override for tests; defaults to now. */
   now?: number;
 }
 
-/** Due cards, soonest first, tagged with their lesson title (lwc `get_due_cards`). */
 export function dueCards(dir: string, opts: DueCardsOptions = {}): (Card & { lesson: string })[] {
   const db = loadDeck(dir);
   const now = opts.now ?? Date.now();
@@ -1045,12 +901,10 @@ export interface GradeCardInput {
 
 export interface GradeCardResult {
   card_id: string;
-  /** ISO timestamp of the next review. */
   next_due: string;
   interval_days: number;
 }
 
-/** Grade one card in the deck and log the review (lwc `grade_card`). */
 export function gradeCard(dir: string, input: GradeCardInput): GradeCardResult {
   const now = Date.now();
   return mutate(dir, (db) => {
@@ -1067,9 +921,8 @@ export function gradeCard(dir: string, input: GradeCardInput): GradeCardResult {
 // ===========================================================================
 
 /**
- * One lesson as the Live tab needs it. The answer to a quiz is included ONLY
- * after the learner answered it — the invariant doc/06 makes a test must:
- * "la réponse correcte n'est jamais envoyée avant la réponse de l'utilisateur".
+ * One lesson as the Live tab needs it: the quiz answer is included ONLY after the learner
+ * answered — the correct answer is never sent before (doc/06 invariant).
  */
 function liveView(db: DeckData, lesson: Lesson): LiveLesson {
   const quizzes = db.quizzes
@@ -1096,11 +949,8 @@ function liveView(db: DeckData, lesson: Lesson): LiveLesson {
   };
 }
 
-/**
- * Lessons the Live tab shows: the newest lesson of EACH project, if it is in
- * progress or finished in the last 2 hours — several projects can be building
- * at once (doc/06 §Onglets, lwc `liveLessons`).
- */
+/** Live tab: newest lesson of EACH project if in progress or finished within 2 h —
+ * several projects can build at once (doc/06 §Onglets). */
 export function liveLessons(dir: string, now: number = Date.now()): LiveLesson[] {
   const db = loadDeck(dir);
   const newest = new Map<string, Lesson>();
@@ -1111,7 +961,6 @@ export function liveLessons(dir: string, now: number = Date.now()): LiveLesson[]
     .map((l) => liveView(db, l));
 }
 
-/** Streak: consecutive days with activity; a skipped full day breaks it (lwc). */
 function streak(db: DeckData, now: number): number {
   const days = new Set(db.activity.map((a) => a.day));
   let n = 0;
@@ -1124,7 +973,6 @@ function streak(db: DeckData, now: number): number {
   return n;
 }
 
-/** Personal stats for the Progress charts (lwc `insights`, ported 1:1). */
 export function insights(db: DeckData, now: number = Date.now()): Insights {
   const days: DayInsight[] = [];
   for (let i = 13; i >= 0; i--) days.push({ day: dayKey(now - i * DAY_MS), correct: 0, missed: 0, reviews: 0 });
@@ -1137,7 +985,7 @@ export function insights(db: DeckData, now: number = Date.now()): Insights {
     else if (entry.kind === "review") day.reviews += 1;
   }
 
-  // Per topic: first-try accuracy (honest) and where you stand now (after retries).
+  // Per topic: honest first-try accuracy vs current standing (after retries).
   const byTag = new Map<string, TopicInsight>();
   const topic = (tag: string): TopicInsight => {
     let entry = byTag.get(tag);
@@ -1192,10 +1040,7 @@ export function insights(db: DeckData, now: number = Date.now()): Insights {
   };
 }
 
-/**
- * Progress summary shown by the widget and the Progress tab (lwc `progress`).
- * `mode` is intentionally absent: config.ts owns it (see the header).
- */
+/** Progress summary (lwc `progress`); `mode` intentionally absent — config.ts owns it. */
 export function progress(dir: string, now: number = Date.now()): ProgressSummary {
   const db = loadDeck(dir);
   const firstTries = db.quizzes.filter((q) => q.attempts.length > 0).map((q) => q.attempts[0].correct);
@@ -1241,25 +1086,10 @@ function rate(successes: number, total: number): number {
 }
 
 /**
- * Label every tag of the deck (cards AND quizzes, the `missed` tag itself
- * excluded) from the data alone (doc/06 §concepts — "les données d'abord, le
- * label ensuite"):
- *
- * - `shaky`   : ≥ 1 lapse, OR honest first-answer rate < 0.6.
- * - `solid`   : no card of the tag left in the learning zone (`interval < 3`),
- *               AND the tag's longest interval ≥ 21 days,
- *               AND first-answer rate ≥ 0.8.
- * - `exposed` : everything else — at least one card/quiz seen, never failed
- *               the first answer, fewer than 2 reviews (the "just met it"
- *               case), and the conservative fallback for a tag that is neither
- *               shaky nor mature yet: `solid` must be earned ("raise slowly").
- *
- * `firstTry` counts the first attempt of every tagged quiz AND every card that
- * carries a `firstTry` (miss-cards, our addition); `null` when nothing has been
- * answered — the `rate-limiting` example of doc/06. `since` is the number of
- * days since the tag's first card/quiz, so a fresh concept reads `since: 0`.
- *
- * Keys are sorted, so the flushed file is stable from one turn to the next.
+ * Label every tag of the deck (cards AND quizzes, `missed` excluded) from the data alone
+ * (doc/06 §concepts): `shaky` = ≥ 1 lapse or first-answer rate < 0.6; `solid` = nothing in
+ * the learning zone, longest interval ≥ 21 days and first-answer rate ≥ 0.8; else
+ * `exposed` — `solid` must be earned. Keys sorted → stable flushed file.
  */
 export function deriveConcepts(db: DeckData, now: number = Date.now()): Record<string, ConceptState> {
   const groups = new Map<string, { cards: Card[]; quizzes: Quiz[] }>();
@@ -1287,8 +1117,7 @@ export function deriveConcepts(db: DeckData, now: number = Date.now()): Record<s
     }
     for (const card of cards) if (card.firstTry !== null) answers.push(card.firstTry);
     const firstTry = answers.length ? rate(answers.filter(Boolean).length, answers.length) : null;
-    // First activity of the tag: its earliest card or quiz. A loop, not
-    // Math.min(...spread): a mature deck can hold tens of thousands of cards.
+    // Loop, not Math.min(...spread): a mature deck can hold tens of thousands of cards.
     let firstAt = Number.POSITIVE_INFINITY;
     for (const card of cards) if (card.createdAt < firstAt) firstAt = card.createdAt;
     for (const quiz of quizzes) if (quiz.createdAt < firstAt) firstAt = quiz.createdAt;
@@ -1303,15 +1132,11 @@ export function deriveConcepts(db: DeckData, now: number = Date.now()): Record<s
   return out;
 }
 
-/**
- * Flush the derived levels to `concepts.json` atomically. Best effort by
- * contract: this runs on `turn_end` and a failed flush must never break a turn
- * (the file is regenerated on the next turn).
- */
+/** Flush the derived levels to `concepts.json` atomically — best effort: runs on
+ * `turn_end`, and a failed flush must never break a turn (regenerated next turn). */
 export function writeConcepts(dir: string, now: number = Date.now()): void {
   try {
     writeAtomic(conceptsFilePath(dir), `${JSON.stringify(deriveConcepts(loadDeck(dir), now), null, 2)}\n`);
   } catch {
-    // Derived data: a failed flush is retried at the next turn_end.
   }
 }

@@ -1,71 +1,27 @@
 /**
- * Autonomy dial (levels 0–5) and the level 3+ shape-check — a pure module.
- *
- * Owns what the dial MEANS (doc/05-DIAL-ET-GATE.md: the level table) and the
- * one mechanical consequence doc/05 attaches to it: at level ≥ 3 the parts
- * reserved to the learner are the function BODIES, so a write that drops a
- * big block of statements inside a body is refused even when the gate would
- * allow it: neither an approval, nor a `/compagnon ship` window lifts the level
- * protection ("the approval does not override the level").
- *
+ * Autonomy dial (levels 0–5) + the level ≥ 3 shape-check — a pure module.
  * Contract: doc/05-DIAL-ET-GATE.md (§Le dial, §Le gate mécanique),
  * doc/10-PHASES-ET-CRITERES.md §Phase 2, tasks/decisions.md (config.level).
- * Constraints (doc/09-ARCHITECTURE.md): pure — `node:*` built-ins only, no
- * pi/TypeBox import, no side effect, and no throw on the data path: this
- * module is consulted on every write, learning must never block a session by
- * accident (`shapeCheckAddedText` returns ok=true on any internal error).
- *
- * Design notes (deliberate, documented):
- * - Level data lives here rather than in a JSON asset: one file, no I/O, no
- *   read failure to handle (tasks/decisions.md, "niveaux embarqués").
- * - The shape-check is the SIMPLE, deliberately coarse detector doc/05 asks
- *   for — a statement budget inside bodies, not a language parser. It errs
- *   toward allow (only an explicit detection denies) because the write it
- *   judges may be a legitimate skeleton in a language the heuristic has never
- *   seen; the pedagogical cost of a miss is one extra conversation, the cost
- *   of a false deny is the learner unable to save their own work.
- * - The budget counts STATEMENTS, not lines: `function f(){a();b();c();d();}` is
- *   4 statements, not 1. Nesting is cumulative (a nested block raises the
- *   enclosing body's count instead of hiding in it), a statement run that opens
- *   no body at all is an insertion into an existing body (audit p2b B3/B4), and
- *   a `def f(): <corps>` one-liner is a filled body. This is still a heuristic,
- *   not a parser; its known blind spot (code hidden in a comment) is documented
- *   at the classifier.
- * - Polarity is the INVERSE of socratiskill's `shape-check.ts` (which denies
- *   anything that is not demonstrably a skeleton): here the AI writes by
- *   default and only the learner's reserved part (bodies) is protected.
- *
- * ┌──────────────────────────────────────────────────────────────────────────┐
- * │ LEVEL TABLE (doc/05, verbatim semantics)                                 │
- * ├──────────────────────────────────────────────────────────────────────────┤
- * │ 0  off               learning disabled, no checkpoints (⇔ mode off)      │
- * │ 1  default           AI writes everything, human designs + validates     │
- * │ 2  gaps              AI writes everything with `À COMPLÉTER (à toi)`     │
- * │ 3  skeletons         AI writes skeletons/signatures/config, NOT bodies  │
- * │ 4  hints             AI writes hints + short examples (≤ 8 lines)       │
- * │ 5  nothing           AI writes no code (questions, review, hints)       │
- * └──────────────────────────────────────────────────────────────────────────┘
+ * Constraints (doc/09-ARCHITECTURE.md): pure — `node:*` built-ins only, no pi/TypeBox
+ * import, no side effect, and never throws on the data path: this module is consulted
+ * on every write, so learning must never block a session (`shapeCheckAddedText`
+ * fails open — ok=true on any internal error).
  */
 
-// ===========================================================================
 // 1. Niveaux
-// ===========================================================================
 
 export interface LevelSpec {
   n: 0 | 1 | 2 | 3 | 4 | 5;
   name: string;
-  /** Ce que l'IA écrit à ce niveau (doc/05, colonne « L'IA écrit… »). */
   aiWrites: string;
-  /** Ce que l'humain écrit. */
   humanWrites: string;
-  /** Checkpoints actifs à ce niveau. */
   checkpoints: string;
 }
 
 /** Niveau par défaut de l'installation neuve (doc/05 : niveau 1). */
 export const DEFAULT_LEVEL = 1;
 
-/** Table des niveaux 0–5 (doc/05-DIAL-ET-GATE.md §Le dial). */
+/** Table des niveaux 0–5 (doc/05 §Le dial), embarquée ici : un seul fichier, aucune I/O à gérer. */
 export const LEVELS: Record<number, LevelSpec> = {
   0: {
     n: 0,
@@ -117,9 +73,8 @@ export function isValidLevel(n: number): boolean {
 }
 
 /**
- * Spec du niveau `n`, borné à 0–5. Une valeur non finie (NaN, Infinity,
- * `undefined` déguisé) retombe sur le niveau par défaut : le dial ne doit
- * jamais rendre une session inutilisable à cause d'un config abîmé.
+ * Borne `n` à 0–5 ; une valeur non finie (NaN, Infinity, `undefined` déguisé) retombe
+ * sur le niveau par défaut : un config abîmé ne doit jamais rendre la session inutilisable.
  */
 export function levelSpec(n: number): LevelSpec {
   if (typeof n !== "number" || !Number.isFinite(n)) return LEVELS[DEFAULT_LEVEL];
@@ -128,13 +83,10 @@ export function levelSpec(n: number): LevelSpec {
 }
 
 /**
- * Cohérence niveau 0 ⇔ `mode off` (doc/05 : « Niveau 0 ⇔ mode off »).
- * Vrai si les deux réglages racontent la même chose : niveau 0 avec mode off,
- * ou niveau > 0 avec un mode qui enseigne. Un niveau hors barème n'affirme
- * rien → false (l'appelant garde la paire telle quelle).
+ * Niveau 0 ⇔ mode off (doc/05) ; un niveau hors barème n'affirme rien → false
+ * (l'appelant garde la paire telle quelle).
  */
 export function levelZeroIsModeOff(level: number, mode: string): boolean {
-
 
   if (!isValidLevel(level)) return false;
   if (typeof mode !== "string") return false;
@@ -142,13 +94,8 @@ export function levelZeroIsModeOff(level: number, mode: string): boolean {
   return level === 0 ? off : !off;
 }
 /**
- * RÉPARE la paire {level, mode} après qu'un des deux réglages a changé
- * (audit externe n°3, finding 3 : la règle vivait en double dans les
- * handlers /compagnon level et /compagnon mode — source de dérive).
- * L'invariant est celui de `levelZeroIsModeOff` : niveau 0 ⇔ mode off.
- * `winner` = le réglage que l'utilisateur vient de poser ; l'autre suit :
- * - "level" : level 0 → mode "off" ; level > 0 sur mode off → "sidecar" ;
- * - "mode"  : mode "off" → level 0 ; mode enseignant sur level 0 → level 1.
+ * Répare la paire {level, mode} après un changement : invariant niveau 0 ⇔ mode off,
+ * `winner` est le réglage que l'utilisateur vient de poser, l'autre suit.
  * Pure : mute l'objet reçu, ne touche à rien d'autre (ni pause/resume).
  */
 export function syncLevelMode(cfg: { level: number; mode: string }, winner: "level" | "mode"): void {
@@ -161,10 +108,7 @@ export function syncLevelMode(cfg: { level: number; mode: string }, winner: "lev
   }
 }
 
-
-// ===========================================================================
 // 2. Shape-check (niveaux ≥ 3)
-// ===========================================================================
 
 /** Lignes de statement consécutives tolérées dans un corps avant deny. */
 export const SHAPE_MAX_STATEMENTS = 3;
@@ -178,10 +122,8 @@ export interface ShapeCheckResult {
 }
 
 /**
- * Extensions jugées par le nombre de lignes seulement (doc/05 : le niveau 3
- * autorise la « config »). Un fichier de données n'a pas de corps à laisser
- * vide : lui appliquer un budget de statements refuserait tout squelette
- * honnête. Tout le reste est traité comme du CODE (le côté strict).
+ * Extensions jugées au nombre de lignes seulement (doc/05 : le niveau 3 autorise la
+ * « config ») : un fichier de données n'a pas de corps à laisser vide.
  */
 const MARKUP_EXTENSIONS: ReadonlySet<string> = new Set([
   ".json", ".yaml", ".toml", ".md", ".txt", ".html", ".css", ".env", ".csv",
@@ -224,10 +166,8 @@ function isCommentLine(trimmed: string): boolean {
 }
 
 /**
- * Retire chaînes et commentaires de fin de ligne pour que les accolades d'un
- * `"{"` littéral ou d'un `# TODO {` ne faussent pas la profondeur de bloc.
- * Volontairement non exhaustif : une approximation ne peut qu'ajouter une
- * accolade fantôme, donc au pire un deny sur un fichier déjà suspect.
+ * Purge chaînes/commentaires de fin de ligne : un `"{"` littéral ne doit pas fausser la
+ * profondeur de bloc (au pire une accolade fantôme → deny sur un fichier déjà suspect).
  */
 function stripStringsAndComments(line: string): string {
   let out = "";
@@ -247,7 +187,6 @@ function stripStringsAndComments(line: string): string {
   }
   return out;
 }
-
 
 /** La ligne est-elle purement structurelle (`{`, `}`, `);`, `end`…) ? */
 function isStructural(code: string): boolean {
@@ -284,10 +223,8 @@ function isSignature(code: string): boolean {
 }
 
 /**
- * Une `def` dont le corps tient sur la ligne de signature (`def f(): return 1`).
- * Miroir Python de l'ancien `hasInlineBody` : la déclaration porte un corps, donc
- * la ligne n'est plus une simple signature — un corps inline est un corps rempli
- * (seul un marqueur `pass` / `...` / `raise NotImplementedError` le blanchit).
+ * `def f(): return 1` : le corps tient sur la ligne de signature — c'est un corps rempli,
+ * pas une signature (seul `pass` / `...` / `raise NotImplementedError` le blanchit).
  */
 const PY_INLINE_BODY =
   /^(?:async\s+)?def\s+[A-Za-z_]\w*\s*\([^)]*\)\s*(?:->[^:]+)?:\s*(\S.*)$/;
@@ -296,7 +233,6 @@ const PY_INLINE_BODY =
 const SQL_FRAME_OPEN = /^begin\b/i;
 const SQL_FRAME_CLOSE = /^end\b/i;
 
-/** Un template literal porte-t-il du code ? (détection volontairement simple) */
 function templateCarriesCode(inner: string): boolean {
   const hasStatement = inner.includes(";");
   const hasBlock = inner.includes("{") || /\b(?:function|return)\b/.test(inner);
@@ -304,14 +240,9 @@ function templateCarriesCode(inner: string): boolean {
 }
 
 /**
- * Réécrit les template literals AVANT le découpage en lignes.
- * - template qui porte du CODE (`;` + `{`/`function`/`return`) : les backticks
- *   deviennent des accolades, le contenu est donc analysé comme un corps — sinon
- *   `const p = `…code…`; eval(p);` passerait pour deux statements inertes
- *   (audit p2b B3-4).
- * - template purement textuel : remplacé par une chaîne vide (jeton inerte) pour
- *   que ses lignes ne soient pas relues comme du code.
- * Heuristique assumée : un template sans `;` ni accolade reste du texte.
+ * Template portant du code (`;` + `{`/`function`/`return`) → accolades, donc analysé comme
+ * un corps (sinon `eval(p)` sur un template-code passerait pour deux statements inertes) ;
+ * template textuel → jeton inerte.
  */
 function rewriteTemplates(text: string): string {
   return text.replace(/`([\s\S]*?)`/g, (_whole, inner: string) =>
@@ -319,7 +250,6 @@ function rewriteTemplates(text: string): string {
   );
 }
 
-/** Un fragment qui n'écrit aucune logique : ponctuation, signature, marqueur. */
 function isInertSegment(segment: string): boolean {
   const t = segment.trim();
   if (t === "") return true;
@@ -330,10 +260,8 @@ function isInertSegment(segment: string): boolean {
 type ShapeToken = "statement" | "open" | "close";
 
 /**
- * Profondeur des groupes `( )` / `[ ]` ouverts sur la ligne. Une signature ou un
- * appel étalé sur plusieurs lignes (`def f(\n  a,\n):`) reste structurel : ses
- * lignes de continuation ne sont pas des statements (sinon deux signatures
- * honnêtes dépasseraient le budget).
+ * Profondeur des groupes `(`/`[` ouverts sur la ligne : une signature ou un appel étalé
+ * sur plusieurs lignes reste structurel (ses continuations ne sont pas des statements).
  */
 function groupDelta(code: string): number {
   let depth = 0;
@@ -344,12 +272,8 @@ function groupDelta(code: string): number {
   return depth;
 }
 /**
- * Découpe une ligne (déjà purgée de ses chaînes et commentaires) en unités de
- * sens : un statement se termine par `;`, `{` ou `}`. Compter par unité et non
- * par ligne est ce qui ferme le one-liner dense : `function f(){a();b();c();d();}`
- * vaut 4 statements, pas 1 (audit p2b B3-1). Un fragment inerte ne compte pas ;
- * un fragment final qui laisse un groupe `(`/`[` ouvert n'est pas terminé, donc
- * pas compté (appel ou signature étalés sur plusieurs lignes).
+ * Compte par unité de sens (`;`, `{`, `}`), pas par ligne : `function f(){a();b();c();d();}`
+ * vaut 4 statements, pas 1. Fragment inerte ou groupe `(`/`[` ouvert en fin de ligne → non compté.
  */
 function scanShapeTokens(code: string, trailingIsComplete: boolean): ShapeToken[] {
   const tokens: ShapeToken[] = [];
@@ -395,24 +319,12 @@ function hintLadder(kind: "body" | "file", detail: string): string {
 
 /**
  * Le contenu ajouté a-t-il la forme d'un squelette (niveaux ≥ 3) ?
- *
- * Deux régimes, doc/05 :
- * - markup/config (.json, .yaml, .md, …) : nombre de lignes ajoutées >
- *   SHAPE_MAX_FILE_LINES → deny. Pas de notion de corps.
- * - code : budget de SHAPE_MAX_STATEMENTS statements par corps (entre une
- *   signature/`{` et sa fermeture, accolades ou indentation Python). Les unités
- *   sont comptées par statement (`;`, `{`…`}`, SQL `BEGIN`…`END`) et non par
- *   ligne, un corps imbriqué AUGMENTE le compteur du corps englobant au lieu de
- *   le réinitialiser, et un texte qui n'ouvre aucun corps (insertion via
- *   replace/edit) est jugé sur ses statements isolés (audit p2b B3/B4). Les
- *   marqueurs autorisés (`À COMPLÉTER`, TODO, FIXME, `pass`, `...`,
- *   `throw new Error("not implemented")`), commentaires, lignes vides,
- *   accolades et signatures ne consomment pas le budget.
- *
- * ok=false UNIQUEMENT sur détection explicite ; toute erreur interne →
- * ok=true (fail-open : le gate ne doit jamais bloquer la session par accident).
- * Le `reason` (anglais, ≤ 2 phrases) cite le niveau et l'échelle d'aide
- * L0–L4 ; c'est le seul texte que l'IA et l'humain verront.
+ * Deux régimes (doc/05) : markup/config → lignes ajoutées > SHAPE_MAX_FILE_LINES ; code →
+ * budget de SHAPE_MAX_STATEMENTS statements par corps (un corps imbriqué compte dans le
+ * corps englobant ; un texte sans corps ouvert est jugé sur ses statements isolés).
+ * ok=false UNIQUEMENT sur détection explicite ; erreur interne → ok=true (fail-open :
+ * le gate ne doit jamais bloquer la session par accident). Le `reason` (anglais, ≤ 2
+ * phrases) cite le niveau et l'échelle d'aide L0–L4.
  */
 export function shapeCheckAddedText(addedText: string, fileExtension: string): ShapeCheckResult {
   try {
@@ -435,25 +347,22 @@ export function shapeCheckAddedText(addedText: string, fileExtension: string): S
     }
 
     const lines = rewriteTemplates(text).split(/\r\n|\r|\n/);
-    // Body frames: one statement budget per body, opened by a block brace, an
-    // indented `:` block (Python & co) or a SQL `BEGIN`. A statement is counted
-    // in EVERY open frame, so a nested block raises the enclosing body's count
-    // instead of hiding in it. Markers, comments, blanks, signatures and
-    // punctuation consume nothing.
+    // Un budget par corps (accolade / bloc indenté `:` / SQL BEGIN) : un statement compte
+    // dans TOUT frame ouvert, donc un bloc imbriqué monte le compteur du corps englobant.
     type FrameKind = "brace" | "py" | "sql";
     interface Frame {
       kind: FrameKind;
       statements: number;
     }
     const frames: Frame[] = [];
-    let framesOpened = 0; // un texte qui n'ouvre aucun corps ne peut être qu'une insertion (B4)
+    let framesOpened = 0; // un texte qui n'ouvre aucun corps ne peut être qu'une insertion
     let braceDepth = 0;
     let groupDepth = 0; // `(` / `[` ouverts à la fin de la ligne précédente
     const pyBlocks: number[] = []; // indents des blocs indentés ouverts
     let inBlockComment = false;
     let worst = 0; // plus gros corps rencontré (pour le message)
     let blocks = 0; // corps fautifs (un corps n'est compté qu'une fois)
-    let ambientStatements = 0; // statements hors de tout corps (insertion, B4)
+    let ambientStatements = 0; // statements hors de tout corps (insertion)
     let inlineBody = false; // `def f(): return …` — un corps rempli sur une ligne
 
     const pushFrame = (kind: FrameKind): void => {
@@ -467,8 +376,8 @@ export function shapeCheckAddedText(addedText: string, fileExtension: string): S
     };
     const countStatement = (allowAmbient: boolean): void => {
       if (frames.length === 0) {
-        // Une ligne de continuation (signature/appel multi-lignes) n'est pas un
-        // statement isolé : elle ne doit pas nourrir la règle « sans corps » (B4).
+        // Une ligne de continuation (signature/appel multi-lignes) n'est pas un statement
+        // isolé : elle ne nourrit pas la règle « sans corps ».
         if (allowAmbient) ambientStatements++;
         return;
       }
@@ -505,16 +414,12 @@ export function shapeCheckAddedText(addedText: string, fileExtension: string): S
       const continuing = groupDepth > 0; // la ligne commence dans un groupe `(` / `[`
       groupDepth = Math.max(0, groupDepth + groupDelta(code));
       const kind = classifyAddedLine(code);
-      // Commentaires et marqueurs (TODO, `pass`, `...`) ne consomment rien.
-      // Blind spot ASSUMÉ (audit p2b B3-6) : du code caché dans un commentaire
-      // (`// if(a){b();…}`) n'est pas compté. Le dé-commenter demande `sed`, que
-      // le wiring d'index.ts bloque déjà à level ≥ 3 (bash-éditeur), et refuser
-      // un commentaire interdirait les squelettes documentés (doc/05).
+      // Blind spot assumé : code caché dans un commentaire non compté — le dé-commenter
+      // passe par `sed` (bloqué par index.ts à level ≥ 3) ; refuser les commentaires tuerait les squelettes doc/05.
       if (kind === "blank" || kind === "comment" || kind === "marker") continue;
 
-      // `def f(): <corps>` : le corps tient sur la ligne de signature. Un
-      // marqueur (`pass`, `...`, `raise NotImplementedError`) reste un squelette ;
-      // toute autre expression est un corps rempli, donc refusée (B3-2).
+      // `def f(): <corps>` : corps rempli sur la ligne de signature → refusé, sauf marqueur
+      // (`pass`, `...`, `raise NotImplementedError`) qui reste un squelette.
       const inline = PY_INLINE_BODY.exec(code);
       if (inline !== null) {
         const body = (inline[1] ?? "").trim();
@@ -522,7 +427,7 @@ export function shapeCheckAddedText(addedText: string, fileExtension: string): S
         continue;
       }
 
-      // SQL stocké : `BEGIN` ouvre un corps, `END` le referme (B3-3).
+      // SQL stocké : `BEGIN` ouvre un corps, `END` le referme.
       if (SQL_FRAME_OPEN.test(code)) pushFrame("sql");
       else if (SQL_FRAME_CLOSE.test(code)) popFrame("sql");
 
@@ -563,9 +468,8 @@ export function shapeCheckAddedText(addedText: string, fileExtension: string): S
         ),
       };
     }
-    // B4 : le texte ajouté n'ouvre aucun corps, il s'insère donc dans un corps
-    // existant (replace/edit). Un squelette honnête n'aligne pas 4+ statements
-    // isolés — au-delà du budget, c'est un corps déguisé.
+    // Aucun corps ouvert = insertion dans un corps existant (replace/edit) : au-delà du
+    // budget de statements isolés, c'est un corps déguisé.
     if (framesOpened === 0 && ambientStatements > SHAPE_MAX_STATEMENTS) {
       return {
         ok: false,

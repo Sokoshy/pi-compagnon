@@ -1,26 +1,19 @@
 /**
- * State discovery for pi-compagnon — a pure module.
- *
- * Faithful TypeScript port of the vibe-wise `hooks/session_start.py` logic
- * (MIT, Copyright (c) 2026 Noah Kim, see THIRD-PARTY-NOTICES.md):
- * find the learner's notes directory without ever crossing a Git project
- * boundary, and decide whether the profile turns learning on.
- *
+ * State discovery — port of vibe-wise `hooks/session_start.py` (MIT, Noah Kim):
+ * find the learner's notes dir without ever crossing a Git boundary, and
+ * whether the profile turns learning on. Pure module.
  * Contract: doc/03-ETAT-APPRENANT.md (§Discovery, §Restore).
- * Constraints (doc/09): pure — `node:*` built-ins only, no pi/TypeBox import,
- * no side effect, and never throws to the caller. Learning must never prevent
- * a coding session from starting (doc/00, doc/10).
+ * Constraints (doc/09): `node:*` built-ins only, no pi/TypeBox import, no side
+ * effect, never throws — learning must never prevent a session from starting.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 
-/** New state directory name, preferred at a given level. */
 export const STATE_DIR_NAME = ".compagnon";
 /** Legacy state directory name (vibe-wise); used in place, never migrated. */
 export const LEGACY_STATE_DIR_NAME = ".sensible-vibes";
 
-/** The state directory names to try, most preferred first. */
 export const STATE_DIR_NAMES: readonly string[] = [STATE_DIR_NAME, LEGACY_STATE_DIR_NAME];
 
 export interface StateDirInfo {
@@ -30,24 +23,19 @@ export interface StateDirInfo {
   legacy: boolean;
 }
 
-/** Profile line that pauses learning; full-line, case-insensitive (port of `profile_is_active`). */
 const PAUSED_LINE = /^Learning mode:\s*paused\s*$/i;
 
-/** Heading of a pending-decision section (decisions.md D6: any title starting with `Pending`). */
+/** Pending-decision heading: any title starting with `Pending` (case-insensitive). */
 const PENDING_HEADING = /^##\s+Pending/i;
 
-/**
- * Split text the way Python's universal-newline text mode does: `\r\n`, a lone
- * `\r`, and `\n` all end a line.
- */
+/** Split like Python text mode: `\r\n`, a lone `\r` and `\n` all end a line. */
 function splitLines(text: string): string[] {
   return text.split(/\r\n|\r|\n/);
 }
 
 /**
  * Absolute path for `cwd`, following symlinks when the path exists (the hook
- * resolved its `cwd` before discovery). Falls back to a lexical resolve for
- * paths that do not exist yet.
+ * resolved its `cwd` before discovery); lexical resolve for paths that do not exist yet.
  */
 function baseDir(cwd: string): string {
   const resolved = path.resolve(cwd);
@@ -58,7 +46,6 @@ function baseDir(cwd: string): string {
   }
 }
 
-/** `lstat` without throwing: `null` when the entry is absent or unreachable. */
 function lstatOrNull(target: string): fs.Stats | null {
   try {
     return fs.lstatSync(target);
@@ -74,7 +61,6 @@ function entryPresent(target: string): boolean {
   return lst !== null && lst.isSymbolicLink();
 }
 
-/** Nearest directory from `cwd` up to the filesystem root that has a `.git` entry. */
 export function gitRoot(cwd: string): string | null {
   try {
     let dir = baseDir(cwd);
@@ -91,9 +77,8 @@ export function gitRoot(cwd: string): string | null {
 }
 
 /**
- * Candidate directories, nearest first, bounded by the Git root (inclusive).
- * Without Git only the starting folder is considered: walking up could adopt
- * notes from an unrelated parent folder.
+ * Candidate dirs, nearest first, bounded by the Git root (inclusive); without
+ * Git only the starting folder — walking up could adopt an unrelated parent's notes.
  */
 function candidates(cwd: string, root: string | null): string[] {
   const out: string[] = [];
@@ -110,12 +95,9 @@ function candidates(cwd: string, root: string | null): string[] {
 }
 
 /**
- * Nearest learner-state directory within the Git boundary, or `null`.
- *
- * At each level `.compagnon/` is tried before legacy `.sensible-vibes/`. The
- * first level that holds either name stops the search even when that entry is
- * unusable: falling back to a parent could silently load another project's
- * learner profile. A symlinked state directory is refused (doc/03 §4).
+ * Nearest learner-state dir within the Git boundary, or `null`: the first level
+ * holding either name stops the search even when unusable (a parent could
+ * silently load another project's profile); a symlinked state dir is refused (doc/03 §4).
  */
 export function discoverStateDir(cwd: string): StateDirInfo | null {
   try {
@@ -137,10 +119,9 @@ export function discoverStateDir(cwd: string): StateDirInfo | null {
 }
 
 /**
- * Is the learner profile active? Port of `profile_is_active`:
- * symlink, non-file, unreadable, invalid UTF-8, or empty → inactive; a
- * `Learning mode: paused` line anywhere in the file → inactive. Profiles
- * written before the mode line existed restore when they hold any content.
+ * Is the learner profile active (port of `profile_is_active`)? Symlink,
+ * non-file, unreadable, invalid UTF-8 or empty → false; a `Learning mode: paused`
+ * line anywhere in the file → false.
  */
 export function profileIsActive(profilePath: string): boolean {
   try {
@@ -148,12 +129,11 @@ export function profileIsActive(profilePath: string): boolean {
     if (lst.isSymbolicLink()) return false;
     const stat = fs.statSync(profilePath);
     if (!stat.isFile()) return false;
-    // Audit release M4: bounded read — a giant profile is not an active one.
+    // Bounded read: a giant profile is not an active one.
     if (stat.size > 1024 * 1024) return false;
     const bytes = fs.readFileSync(profilePath);
-    // Fatal decoding, like Python's strict `encoding="utf-8"` text mode:
-    // undecodable bytes are not evidence of active learning. `ignoreBOM` keeps
-    // a leading U+FEFF (Python does not strip it either).
+    // Fatal UTF-8 decode, like Python's strict text mode: undecodable bytes are
+    // not evidence of active learning. `ignoreBOM` keeps a leading U+FEFF (Python does not strip it either).
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     let hasContent = false;
     // Scan the whole file: a paused marker can appear after a long profile.
@@ -167,24 +147,21 @@ export function profileIsActive(profilePath: string): boolean {
   }
 }
 
-/** `Builder: auto|hc|subagent|external <name>` line in the project profile. */
 const BUILDER_LINE = /^Builder:\s*(\S+)(?:\s+(.+?))?\s*$/i;
 
 /** Per-project builder override read from `.compagnon/profile.md`. */
 export type ProjectBuilderMode = "auto" | "hc" | "subagent" | "external";
 export interface ProjectBuilder {
   mode: ProjectBuilderMode;
-  /** Orchestrator name after `external` (free text, e.g. "t3code"); may be empty. */
   external?: string;
 }
 
 /**
- * Read the per-project builder override from `profile.md` (doc/03, doc/07):
- * the FIRST `Builder:` line wins; `auto|hc|subagent` select the internal
- * adapters, `external <name>` delegates approved steps to a sub-agent
- * orchestrated by an external tool (T3 Code delegate_task, …). Any other
- * value, a missing file, a symlink or an unreadable file → `null` (fail-open:
- * the global config applies). Same guards as `profileIsActive`.
+ * Per-project builder override from `profile.md` (doc/03, doc/07): the FIRST
+ * `Builder:` line wins; `auto|hc|subagent` select the internal adapters,
+ * `external <name>` delegates approved steps to an external orchestrator.
+ * Any other value, a missing file, a symlink or an unreadable file → `null`
+ * (fail-open: the global config applies). Same guards as `profileIsActive`.
  */
 export function readProjectBuilder(profilePath: string): ProjectBuilder | null {
   try {
@@ -209,10 +186,7 @@ export function readProjectBuilder(profilePath: string): ProjectBuilder | null {
     return null;
   }
 }
-/**
- * Where to create fresh state: `.compagnon/` at the Git root, or in `cwd`
- * without Git (doc/03, SKILL.md §Locate state).
- */
+/** Fresh state: `.compagnon/` at the Git root, or in `cwd` without Git (doc/03, SKILL.md §Locate state). */
 export function defaultStateDir(cwd: string): string {
   const start = baseDir(cwd);
   const root = gitRoot(start);
@@ -220,13 +194,12 @@ export function defaultStateDir(cwd: string): string {
 }
 
 /**
- * Does `progress.md` hold a pending-decision section? True for any heading
- * whose title starts with `Pending` (case-insensitive), e.g. the template's
- * exact `## Pending decision` (decisions.md D6). Missing or unreadable → false.
+ * Does `progress.md` hold a pending-decision heading (any title starting with
+ * `Pending`, case-insensitive)? Missing or unreadable → false.
  */
 export function hasPendingDecision(progressPath: string): boolean {
   try {
-    // Audit release M4: bounded read — a giant progress file has no heading.
+    // Bounded read: a giant progress file has no heading.
     if (fs.statSync(progressPath).size > 2 * 1024 * 1024) return false;
     const bytes = fs.readFileSync(progressPath);
     // Lenient decoding here: a heading is ASCII, and a stray invalid byte must

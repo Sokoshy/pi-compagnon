@@ -1,85 +1,44 @@
 /**
- * pi-compagnon — local web dashboard server (phase 3-c, SECURITY brick).
+ * pi-compagnon — local web dashboard server (security brick, doc/06).
+ * In-process HTTP server bound to 127.0.0.1 ONLY, serving one static page
+ * (dashboard/dashboard.html) plus a small JSON API over the global deck (./deck.ts).
+ * Contract: tasks/p3c-server.md, doc/06-DASHBOARD-ET-SM2.md (serveur + invariants),
+ * doc/08-PORTABILITE.md rules 6-7 (dashboard = universal loopback surface, zero
+ * dependency, never required by herdr/hc), doc/09-ARCHITECTURE.md (session_shutdown
+ * close). Erasable TypeScript only (doc/09); zero build: node:http + built-ins +
+ * relative imports, one HTML page, system fonts, no CDN, no eval.
  *
- * In-process HTTP server inside the pi extension (pattern pi-teach, ported
- * from learn-with-claude `mcp/dashboard.js`, MIT — see THIRD-PARTY-NOTICES.md),
- * bound to 127.0.0.1 ONLY, serving ONE static page (`dashboard/dashboard.html`)
- * plus a small JSON API over the global deck (`./deck.ts`).
- *
- * Contract: tasks/p3c-server.md, doc/06-DASHBOARD-ET-SM2.md (serveur + onglets +
- * invariants), doc/08-PORTABILITE.md rules 6-7 (dashboard = universal loopback
- * surface, zero dependency, never required by herdr/hc), doc/09-ARCHITECTURE.md
- * (server.ts + dashboard/, `session_shutdown` close), README §Dashboard.
- *
- * Anti-leak invariants (doc/06, audited below):
- *  1. bind loopback only — `server.listen(port, "127.0.0.1")`, never 0.0.0.0;
- *  2. port = config.dashboard.port (default 4747) + scan of 10 ports when busy,
- *     `server.unref()`, idempotent close on explicit stop() (session_shutdown);
- *  3. grading is server-side ONLY: POST /api/answer calls deck.answerQuiz with
- *     source "dashboard"; the client never computes correct/incorrect;
- *  4. the correct answer NEVER leaves the server before the learner answered:
- *     /api/state exposes the quiz pool WITHOUT `answerIndex`, and a `reveal`
- *     field (answer + explanation) appears only once a correct attempt exists
- *     (lwc port: a missed question stays a real retry). Flashcard backs are
- *     stripped from /api/state too and served only by the dedicated
- *     POST /api/reveal after the explicit "show answer" action;
- *  5. Origin check on every POST: an Origin whose host != Host → 403;
- *  6. unanswered questions stay open (client-side retry/filter);
- *  7. the session never waits on the dashboard: start() is fully async,
- *     never throws, and the server is unref'd — it cannot keep pi alive;
- *  8. zero dependency, zero build: node:http + node built-ins + relative
- *     imports only; the page is a single HTML file (system fonts, no .woff2,
- *     no CDN, no eval).
- *
- * Routes (no route ever maps a URL path to the filesystem → traversal is a
- * fixed 404 by construction):
+ * HTTP/JSON contract — no route ever maps a URL path to the filesystem, so traversal
+ * is a fixed 404 by construction:
  *   GET  /             → the page (text/html, no-store)
- *   GET  /api/health   → { app, build, lastSeen }            (BUILD fingerprint)
- *   GET  /api/stamp    → { stamp }  (deck mtime; cheap poll, refreshes lastSeen)
- *   GET  /api/state    → full state WITHOUT answers (see above), refreshes lastSeen
+ *   GET  /api/health   → { app, build, lastSeen }
+ *   GET  /api/stamp    → { stamp } (deck mtime; cheap poll, refreshes lastSeen)
+ *   GET  /api/state    → full state WITHOUT answers, refreshes lastSeen
  *   POST /api/grade    { card_id, grade }        → deck.gradeCard
- *   POST /api/answer   { quiz_id, chosen_index } → deck.answerQuiz(source dashboard);
- *                        the response carries correct + correct answer + explanation
- *                        (only at that moment). 404 unknown route · 403 cross-site
- *                        Origin · 400 invalid JSON / invalid input · body > 1 Mo →
- *                        socket destroyed, no response.
- *   POST /api/reveal   { card_id }               → { card_id, back } (flashcard verso,
- *                        explicit action only; 404 unknown card)
+ *   POST /api/answer   { quiz_id, chosen_index } → deck.answerQuiz(source "dashboard");
+ *                        the response carries correct + answer + explanation, only then
+ *   POST /api/reveal   { card_id }               → { card_id, back } (flashcard back,
+ *                        explicit "show answer" only; 404 unknown card)
+ *   404 unknown route · 403 foreign Host / cross-site Origin · 400 invalid JSON ·
+ *   POST body > 1 Mo → socket destroyed, no response at all.
  *
- * Auto-audit — 10 vectors (replayed by the independent audit; how each is
- * checked against a live handle, deck seeded in a temp dir):
- *  | # | Vector                                        | Expected |
- *  | 1 | GET /api/state                                | no `answerIndex` in quizzes, `reveal: null` until a correct attempt, `due[].back === null`, live quizzes carry no `correctIndex` before answering |
- *  | 2 | POST /api/answer, `Origin: http://evil.example` | 403, deck untouched (0 attempt) |
- *  | 3 | POST /api/answer wrong then correct           | wrong → 200 correct:false, reveal stays null (real retry); correct → 200 with correct/correct_answer/explanation, then /api/state shows `reveal` |
- *  | 4 | base port occupied (foreign/older server)     | scan +10 → URL on the next free port; same-BUILD server on a scanned port → its URL reused, no second listener |
- *  | 5 | double start()                                | same URL both times, one server |
- *  | 6 | stop() twice                                  | idempotent, no throw; url() → null; port closed (ECONNREFUSED) |
- *  | 7 | POST body 2 Mo                                | socket destroyed, no HTTP response, server still answers /api/health afterwards |
- *  | 8 | GET /../../etc/passwd (+ %-encoded variants)  | 404, body never touches the disk |
- *  | 9 | bind address                                  | reachable on 127.0.0.1, NOT reachable on a non-loopback interface address |
- *  |10 | non-blocking poll                             | 50 concurrent /api/stamp + one /api/state complete < 1 s; start() returns without ever blocking the session |
- *  (+ invalid JSON → 400, unknown route → 404, POST /api/reveal unknown card → 404.)
+ * Port / auto-open rules: port = config.dashboard.port (default 4747), scanning
+ * PORT_SCAN ports when busy; a same-BUILD server on a scanned port is reused, never
+ * duplicated (never mix versions); server.unref() + idempotent stop() on
+ * session_shutdown — the session never waits on the dashboard, start() never throws.
  *
- * Deliberate decisions:
- *  - `url` is delivered as the `url()` accessor (index.ts calls
- *    `dashboard.url()`); a data property and a method cannot share the name,
- *    so the task sketch's `DashboardHandle { url: string | null }` field becomes
- *    the method of the same name.
- *  - `getPage()` is called once and cached; if it throws or returns empty
- *    (index.ts wiring not finished), the page is read from
- *    `../dashboard/dashboard.html` next to this module, so the server works
- *    either way. BUILD = sha1(page + this file's source).slice(0,12), like
- *    lwc: a session running newer code never reuses an older dashboard.
- *  - lwc's agent header / mode / fonts routes are NOT ported: no agents here
- *    (deck.ts decision D22), `mode` belongs to config.ts and is merged into
- *    `progress` by this server, and the page uses system fonts (zero files).
- *  - Every request/response path is inside try/catch: a server error can
- *    never crash pi, and start() never throws (null on failure).
- *  - TypeScript erasable only (doc/09): interfaces + `as` casts, no enums.
- *
- * Run the audit: node --test /tmp/p3c-audit.test.ts (ad hoc, not committed —
- * this task may only touch extensions/server.ts and dashboard/dashboard.html).
+ * Anti-leak invariants (doc/06):
+ *  1. bind loopback only — listen(port, "127.0.0.1"), never 0.0.0.0;
+ *  2. port = config.dashboard.port + scan of PORT_SCAN ports when busy;
+ *  3. grading is server-side ONLY: POST /api/answer is the single grading path;
+ *  4. the correct answer never leaves the server before the learner answered:
+ *     /api/state exposes the quiz pool WITHOUT answerIndex and `reveal` appears only
+ *     once a correct attempt exists (a miss stays a real retry); flashcard backs are
+ *     stripped from /api/state and served only by POST /api/reveal;
+ *  5. every POST checks Origin host == Host (403 otherwise), and the Host header is
+ *     allowlisted on EVERY route (DNS rebinding);
+ *  6. the session never waits on the dashboard: start() is async, never throws, the
+ *     server is unref'd — it cannot keep pi alive.
  */
 
 import { spawn } from "node:child_process";
@@ -103,13 +62,13 @@ import {
 	type Grade,
 } from "./deck.ts";
 
-/** App id reported by /api/health (lwc's MAGIC). */
+/** App id reported by /api/health. */
 export const APP_ID = "pi-compagnon";
 /** Loopback only — invariant 1. */
 const HOST = "127.0.0.1";
 /** How many ports are scanned when the configured one is busy (invariant 2). */
 const PORT_SCAN = 10;
-/** POST body cap: bigger → socket destroyed (invariant, lwc's 1e6). */
+/** POST body cap: bigger → socket destroyed, no response at all. */
 const MAX_BODY_BYTES = 1_000_000;
 /** A viewer tab polled less than 10 s ago (viewerActive). */
 const VIEWER_WINDOW_MS = 10_000;
@@ -128,11 +87,9 @@ export interface DashboardOptions {
 export interface DashboardHandle {
 	/** Starts if not already running; URL, or null on failure — NEVER throws. */
 	start(): Promise<string | null>;
-	/** Current URL, or null when stopped. */
 	url(): string | null;
 	/** Idempotent close (called on session_shutdown). */
 	stop(): void;
-	/** True when a tab polled /api/stamp or /api/state less than 10 s ago. */
 	viewerActive(): Promise<boolean>;
 }
 
@@ -214,9 +171,9 @@ function listenLoopback(server: http.Server, port: number): Promise<boolean> {
 }
 
 /**
- * Create the dashboard handle. Starting is lazy and asynchronous (invariant 7):
- * nothing listens until start() is called, and the factory itself opens no
- * socket, no timer, no watcher (pi docs §Long-lived resources and shutdown).
+ * Create the dashboard handle. Starting is lazy and asynchronous (invariant 6):
+ * nothing listens until start() is called, and the factory itself opens no socket,
+ * no timer, no watcher (pi docs §Long-lived resources and shutdown).
  */
 export function createDashboard(opts: DashboardOptions): DashboardHandle {
 	let running: Running | null = null;
@@ -226,7 +183,7 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 	let lastSeen = 0;
 	let pageCache: string | null = null;
 	let buildCache: string | null = null;
-	/** The page, read once; getPage() first, module-relative file as fallback. */
+	/** The page, read once — getPage() first, module-relative dashboard.html as fallback. */
 	function readPage(): string {
 		if (pageCache != null) return pageCache;
 		let page = "";
@@ -247,7 +204,7 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 		return page;
 	}
 
-	/** BUILD fingerprint: page + this server's source, like lwc. */
+	/** BUILD fingerprint (page + this server's source): a session running newer code never reuses an older dashboard. */
 	function buildFingerprint(): string {
 		if (buildCache != null) return buildCache;
 		const hash = crypto.createHash("sha1");
@@ -274,8 +231,8 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 	function send(res: http.ServerResponse, status: number, body: unknown, type = "application/json"): void {
 		const headers: Record<string, string> = { "Content-Type": type, "Cache-Control": "no-store" };
 		if (type.startsWith("text/html")) {
-			// Audit release M1: defense in depth — even if a value ever slipped
-			// through escaping, nothing can be fetched from another origin.
+			// Defense in depth: even if a value ever slipped through escaping, nothing can
+			// be fetched from another origin.
 			headers["Content-Security-Policy"] =
 				"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'";
 		}
@@ -290,10 +247,8 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 	/** Read a POST body; > 1 Mo destroys the socket (no response at all). */
 	function readBody(req: http.IncomingMessage): Promise<BodyResult> {
 		return new Promise((resolve) => {
-			// Audit externe F7 : décodage UNE SEULE fois, à la fin. `data += chunk`
-			// décodait chaque chunk isolément — un caractère multi-octet coupé
-			// par TCP (ex. « é » = C3 A9 entre deux chunks) devenait U+FFFD et
-			// JSON.parse échouait (400 « invalid JSON »).
+			// Decode ONCE, at the end: per-chunk `data += chunk` turned a multi-byte char split
+			// by TCP (« é » = C3 A9 between two chunks) into U+FFFD, so JSON.parse failed (400).
 			const chunks: Buffer[] = [];
 			let size = 0;
 			let tooLarge = false;
@@ -317,9 +272,8 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 				}
 			});
 			req.on("error", () => resolve({ ok: false, tooLarge }));
-			// Audit externe n°3 (F4) : un client qui ferme proprement en pleine
-			// body déclenche `close` sans `end` ni `error` — résoudre quand
-			// même (frame async suspendue sinon). Double resolve: sans effet.
+			// A client closing cleanly mid-body fires `close` with neither `end` nor `error`:
+			// resolve anyway (the async frame would hang). Double resolve is a no-op.
 			req.on("close", () => resolve({ ok: false, tooLarge: tooLarge }));
 		});
 	}
@@ -340,8 +294,7 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 				lastAt: last ? last.at : null,
 				firstCorrect: q.attempts.length > 0 ? q.attempts[0].correct : null,
 				lastCorrect: last ? last.correct : null,
-				// Anti-leak: the answer is sent only once the learner got it right;
-				// a missed question stays a real retry (lwc port).
+				// Anti-leak: the answer is sent only once the learner got it right; a miss stays a real retry.
 				reveal: last && last.correct ? { answer: q.options[q.answerIndex], explanation: q.explanation } : null,
 			};
 		});
@@ -351,7 +304,7 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 	function state(): unknown {
 		const dir = opts.getDeckDir();
 		const db = loadDeck(dir);
-		const mode = loadConfig().mode; // config.ts owns mode (D22); merge for the page
+		const mode = loadConfig().mode; // config.ts owns mode; merge for the page
 		return {
 			stamp: stamp(),
 			mode,
@@ -366,9 +319,8 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 	}
 
 	async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-		// Audit release M2: DNS-rebinding sends a controlled Host header, so the
-		// Origin==Host check alone is bypassable. Allowlist the Host on EVERY
-		// route before anything else is served.
+		// DNS rebinding sends a controlled Host header, so the Origin==Host check alone is
+		// bypassable: allowlist the Host on EVERY route before anything is served.
 		{
 			const port = running?.port ?? opts.getPort();
 			const host = String(req.headers.host ?? "");
@@ -481,7 +433,6 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 						return running.url;
 					}
 				} catch {
-					// Port busy or probe failed: scan the next one.
 				}
 			}
 			return null;
@@ -530,10 +481,9 @@ export function createDashboard(opts: DashboardOptions): DashboardHandle {
 }
 
 /**
- * Whether the system browser should open the dashboard URL right now.
- * - `"open"`     → call openBrowser(url);
- * - `"url-only"` → headless / already served: deliver the URL as text only
- *   (widget, notify, RPC) — doc/06 "sinon lien seul".
+ * Should the system browser open the dashboard URL right now?
+ * - "open"     → openBrowser(url);
+ * - "url-only" → headless / already served: deliver the URL as text only (doc/06).
  */
 export type BrowserOpenDecision = "open" | "url-only";
 
@@ -554,10 +504,10 @@ export interface BrowserOpenOptions {
 
 /**
  * Pure decision (unit-tested, no pi import): should the browser open now?
- * - explicit command (`/compagnon dashboard open`): open whenever a UI exists
- *   (tui, or rpc with UI), regardless of autoOpen; print/json stay url-only.
- * - automatic (session start): open only when autoOpen is on, in TUI, once
- *   per session, and no viewer tab is already polling the server.
+ * - explicit `/compagnon dashboard open`: open whenever a UI exists (tui, or rpc with
+ *   UI), regardless of autoOpen; print/json stay url-only.
+ * - automatic (session start): only when autoOpen is on, in TUI, once per session, and
+ *   no viewer tab is already polling the server.
  */
 export function resolveBrowserOpen(opts: BrowserOpenOptions): BrowserOpenDecision {
 	if (!opts.hasUI) return "url-only";
@@ -566,18 +516,13 @@ export function resolveBrowserOpen(opts: BrowserOpenOptions): BrowserOpenDecisio
 	return "url-only";
 }
 
-/** Parsed form of `/compagnon dashboard …` arguments. */
 export type DashboardCommand =
 	| { kind: "show" }
 	| { kind: "open" }
 	| { kind: "auto-open"; value: boolean }
 	| { kind: "usage" };
 
-/**
- * Pure parse of the `/compagnon dashboard` sub-command (unit-tested):
- * no arg → show the URL only · `open` → open the browser · `auto-open on|off` →
- * persist the toggle. Unknown word, missing value, or extra args → usage.
- */
+/** Pure parse of `/compagnon dashboard …` (unit-tested; no pi import). */
 export function parseDashboardCommand(args: string[]): DashboardCommand {
 	if (args.length === 0) return { kind: "show" };
 	if (args[0] === "open") return args.length === 1 ? { kind: "open" } : { kind: "usage" };
@@ -590,8 +535,8 @@ export function parseDashboardCommand(args: string[]): DashboardCommand {
 }
 
 /**
- * Open the dashboard in the system browser: detached, never blocking.
- * Returns false only when the spawn itself fails.
+ * Open the dashboard in the system browser: detached, never blocking. Returns false
+ * only when the spawn itself fails.
  */
 export function openBrowser(url: string): boolean {
 	try {

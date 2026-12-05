@@ -1,64 +1,16 @@
 /**
- * Proactive capture for pi-compagnon — a pure module.
- *
- * `turn_end` flush of what a turn mechanically DID (doc/09 §capture.ts,
- * doc/10 §Phase 4, doc/00 §"Mémoire honnête"): successful file mutations,
- * quizzes shown in the chat, an approved implementation step. No LLM, no
- * judgment, no paraphrase: the module moves counters and timestamps only.
- * The model stays the owner of `progress.md`; `captureNote()` merely renders
- * the optional one-line build entry for the glue to append (doc/03 §progress).
- *
- * Contract: doc/09 §capture.ts ("turn_end → progress.md + deck +
- * concepts.json"), doc/10 §Phase 4 ("flush par tour : mutations, quiz
- * ouverts, vu/validé"), doc/06 §Deck (`activity` feeds the Progress tab/the
- * 14-day chart) and doc/06 §concepts (the flush itself belongs to
- * `deck.ts`'s `writeConcepts`, already wired in index.ts).
- * Constraints (doc/09): pure — `node:*` built-ins plus the relative
- * `./deck.ts` (`loadDeck`/`saveDeck`, atomic save); no pi/TypeBox import, no
- * LLM, no side effect at import time, erasable-only TypeScript.
- *
- * Deliberate decisions (see tasks/p4a-report.md for the full list):
- * - **One `activity` entry per mutation, kind `"mutation"`**, capped at the
- *   same 5000 entries as `deck.ts`'s private `logActivity` (the function is
- *   not exported; this module mirrors its shape instead of changing deck.ts).
- * - **Paths come from the tool RESULT**, never from the assistant text: the
- *   first line that yields a path wins (`Successfully wrote to <path>`,
- *   `Successfully replaced 2 block(s) in <path>.`, `... in notes.md`, a bare
- *   path line, a `+++ b/<path>` diff header). A line that looks like code is
- *   ignored so a diff body cannot be mistaken for the mutated file. No path
- *   found → the mutation is still recorded with `path: ""` (the event is
- *   real; only its detail is missing). Exact duplicates — same tool AND same
- *   path — are collapsed, so one turn never counts the same result twice.
- * - **`Quiz.seen` and `Lesson.stepApprovedAt` are additive JSON fields**,
- *   not declared in `deck.ts` (out of this task's writable perimeter: only
- *   capture.ts, restore.ts and tests/capture.test.ts may change). They are
- *   written into deck.json and survive until the next `loadDeck()` — whose
- *   `normalize*` functions repair field by field and drop unknown keys.
- *   Nothing consumes them yet, and grading is untouched: `seen` means
- *   "presented", never "answered" (a quiz stays open while
- *   `attempts.length === 0`). The follow-up belongs to deck.ts
- *   (`Quiz.seen`, `Lesson.stepApprovedAt` + their normalizers).
- * - **Newest live lesson** = the `status: "live"` lesson with the greatest
- *   `updatedAt` (fallback `createdAt`). A lesson finished less than 2 hours
- *   ago stays on the Live tab but is no longer "live" for an approval.
- * - **No write when nothing changed** — no mutation, no presented quiz, no
- *   validation: a no-op flush must not rewrite the deck (same reasoning as
- *   `takeUnreported`: a read-only disk must not fail a quiet turn).
- * - **Fail-open by contract**: `flushCapture` never throws; a failed save
- *   returns the zeroed result. Capture must never prevent a session from
- *   coding (doc/10 §Non-régressions).
- * - **UTC day keys**, exactly like `deck.ts` (`toISOString().slice(0, 10)`),
- *   so activity days and the 14-day chart agree on every timezone.
- * - **Injectable clock** (`CaptureInput.now`, `captureNote(..., now)`) for
- *   deterministic tests; the production callers use `Date.now()`.
+ * turn_end capture of what a turn mechanically did — counters/timestamps only,
+ * no LLM, no judgment. Paths come from the tool RESULT, never the assistant text
+ * (only summary/bare-path/diff-header lines count; no path → still recorded with
+ * ""). Duplicates (same tool+path) collapse; no write when nothing changed; never
+ * throws. Pure: `node:*` + `./deck.ts`. Contract: doc/09 §capture.ts, doc/10 §Phase 4,
+ * doc/06. Constraints (doc/09): no pi/TypeBox import, no side effect at import.
  */
 
 import { loadDeck, saveDeck, withDeckLock, logActivity, dayKey } from "./deck.ts";
 import type { ActivityEntry, DeckData, Lesson, Quiz } from "./deck.ts";
 
-// ===========================================================================
 // 1. Mutations collected from a turn's tool results
-// ===========================================================================
 
 /** Tools whose success changes a file (doc/10 §Phase 4 "mutations"). */
 const MUTATION_TOOLS: ReadonlySet<string> = new Set([
@@ -71,14 +23,10 @@ const MUTATION_TOOLS: ReadonlySet<string> = new Set([
   "move",
 ]);
 
-
-/** `activity[].kind` for a successful file mutation (doc/06 §Progress). */
 export const MUTATION_ACTIVITY_KIND = "mutation";
 
-/** One successful file mutation of a turn. */
 export interface TurnMutation {
   tool: string;
-  /** Path extracted from the result; `""` when none was recognizable. */
   path: string;
   ok: boolean;
 }
@@ -86,7 +34,6 @@ export interface TurnMutation {
 /** Result text of the current line must carry one of these to bind a bare filename. */
 const SUMMARY_WORDS = /\b(?:wrote|written|write|saved|updated|replaced|inserted|copied|moved|edited|patched|modified|created|removed|deleted|file|path)\b/i;
 
-/** `+++ b/src/a.ts` / `--- a/src/a.ts` unified-diff headers. */
 const DIFF_HEADER = /^(?:\+\+\+|---)\s+[ab]\/(.+?)(?:\t.*)?$/;
 
 /** Diff/body/code lines: never the mutation summary, so never a path source. */
@@ -95,7 +42,6 @@ const CODE_LINE = /^(?:const|let|var|function|class|import|export|return|if|for|
 /** Prose abbreviations that look like `name.ext` but are not files. */
 const PROSE_ABBREVIATIONS: ReadonlySet<string> = new Set(["e.g", "i.e"]);
 
-/** A path-ish token: optional root, segments, then a dot extension. */
 const PATH_TOKEN = /(?:~\/|\.{1,2}\/|\/)?(?:[A-Za-z0-9_.@+-]+\/)*[A-Za-z0-9_.@+-]+\.[A-Za-z][A-Za-z0-9_+-]*/g;
 
 /** Strip the punctuation a sentence puts after a path, never a real name. */
@@ -103,7 +49,6 @@ function cleanToken(token: string): string {
   return token.replace(/[.,;:)\]}'"`]+$/, "");
 }
 
-/** First path on one line (summary line, bare path line, or diff header). */
 function pathFromLine(line: string): string | null {
   const diff = DIFF_HEADER.exec(line);
   if (diff) {
@@ -136,7 +81,6 @@ function pathFromLine(line: string): string | null {
   return weak !== null && SUMMARY_WORDS.test(line) ? weak : null;
 }
 
-/** File named by a tool result: the first line containing a path, else `""`. */
 function extractPath(text: string): string {
   if (typeof text !== "string" || text === "") return "";
   for (const rawLine of text.split(/\r?\n/)) {
@@ -149,12 +93,9 @@ function extractPath(text: string): string {
 }
 
 /**
- * Successful mutations of a turn, in tool-result order.
- *
- * Only `write`/`edit`/`replace`/`replace_match`/`insert`/`copy`/`move` count;
- * an errored result never does (a failed write changed nothing). The path is
- * read from the result text, never from the model's prose. Exact duplicates
- * (same tool, same path — a retried result) are collapsed.
+ * Successful mutations of a turn, in tool-result order: only MUTATION_TOOLS
+ * count and an errored result never does; exact duplicates (same tool, same
+ * path — a retried result) are collapsed.
  */
 export function collectMutations(
   toolResults: { toolName: string; isError?: boolean; text: string }[],
@@ -166,9 +107,8 @@ export function collectMutations(
     if (!result || result.isError === true) continue;
     const tool = typeof result.toolName === "string" ? result.toolName.trim().toLowerCase() : "";
     if (!MUTATION_TOOLS.has(tool)) continue;
-    // A tool result can carry a giant single-line payload (audit V11): the
-    // mutation path lives at the start of the result, so cap the input
-    // BEFORE any O(n²) path scan — a turn never blocks on capture.
+    // A tool result can carry a giant single-line payload: the mutation path lives
+    // at the start of the result, so cap the input BEFORE any O(n²) scan — a turn never blocks on capture.
     const raw = typeof result.text === "string" ? result.text.slice(0, 8192) : "";
     const file = extractPath(raw);
     const key = `${tool}\u0000${file}`;
@@ -179,17 +119,11 @@ export function collectMutations(
   return out;
 }
 
-// ===========================================================================
 // 2. Turn flush into the global deck
-// ===========================================================================
 
-/** What one turn hands to the flush (the glue collects it on `turn_end`). */
 export interface CaptureInput {
-  /** Successful mutations of the turn (`collectMutations`). */
   mutations: TurnMutation[];
-  /** Ids of the quizzes shown in the chat this turn. */
   presentedQuizIds: string[];
-  /** An implementation checkpoint was approved this turn. */
   validated: boolean;
   /** Clock override for tests; defaults to `Date.now()`. */
   now?: number;
@@ -197,11 +131,8 @@ export interface CaptureInput {
 
 /** What the flush recorded (all-empty on a failed/quiet flush). */
 export interface CaptureResult {
-  /** Mutation activity entries logged. */
   recorded: number;
-  /** Presented quiz ids actually found in the deck (marked `seen`). */
   quizSeen: string[];
-  /** Live lesson stamped with `stepApprovedAt`, if any. */
   lessonTouched: string | null;
 }
 
@@ -221,21 +152,15 @@ function newestLiveLesson(db: DeckData): Lesson | null {
   return best;
 }
 
-/** The deck shape this flush adds to (`Quiz.seen`, `Lesson.stepApprovedAt`). */
 type SeenQuiz = Quiz & { seen?: boolean };
 type ApprovedLesson = Lesson & { stepApprovedAt?: number };
 
 /**
- * Flush one turn into `deck.json`:
- * - every mutation becomes an `activity` entry (kind `"mutation"`), so the
- *   Progress tab's streak and 14-day view count real build work;
- * - every presented quiz is marked `seen: true` (it stays OPEN: attempts are
- *   untouched, and only an answer closes it);
- * - when an implementation checkpoint was approved, the newest live lesson
- *   gets `stepApprovedAt = now`.
- *
- * Atomic save (deck.ts pattern: fully written temp file + rename), and never
- * throws: a failed flush returns the zeroed result and the next turn retries.
+ * Flush one turn into `deck.json`: every mutation becomes an `activity` entry
+ * (kind "mutation"), every presented quiz is marked `seen: true` (it stays OPEN:
+ * attempts untouched), an approved checkpoint stamps `stepApprovedAt` on the
+ * newest live lesson. No write when nothing changed; atomic save; never throws —
+ * a failed flush returns the zeroed result.
  */
 export function flushCapture(deckDir: string, input: CaptureInput): CaptureResult {
   const empty: CaptureResult = { recorded: 0, quizSeen: [], lessonTouched: null };
@@ -245,7 +170,7 @@ export function flushCapture(deckDir: string, input: CaptureInput): CaptureResul
     const presented = Array.isArray(input.presentedQuizIds)
       ? input.presentedQuizIds.filter((id) => typeof id === "string" && id !== "")
       : [];
-    // Audit externe F2 : read-modify-write du deck GLOBAL → verrou consultatif.
+    // Read-modify-write on the GLOBAL deck → advisory lock.
     return withDeckLock(deckDir, (): CaptureResult => {
     const db = loadDeck(deckDir);
     let changed = false;
@@ -287,20 +212,13 @@ export function flushCapture(deckDir: string, input: CaptureInput): CaptureResul
   }
 }
 
-// ===========================================================================
 // 3. Optional mechanical progress.md line
-// ===========================================================================
 
 /**
- * One dated line for `.compagnon/progress.md`, or `null` when the turn did
- * not touch a file:
- *
- *     YYYY-MM-DD · build · 3 file(s): src/a.ts, src/b.ts, docs/c.md
- *
- * Mechanical on purpose (doc/03 §progress: the model owns the file, the
- * entry is a fact): at most three distinct paths are named, the count is the
- * number of mutations. Writing the line is the glue's decision (`index.ts`),
- * never this module's — a pure function cannot append to a file.
+ * One dated line for `.compagnon/progress.md` (max 3 distinct paths, count =
+ * mutations), or `null` when the turn touched no file. Mechanical on purpose
+ * (doc/03: the model owns the file) — writing the line is the glue's decision,
+ * a pure function cannot append.
  */
 export function captureNote(mutations: TurnMutation[], now: number = Date.now()): string | null {
   if (!Array.isArray(mutations) || mutations.length === 0) return null;
@@ -314,19 +232,14 @@ export function captureNote(mutations: TurnMutation[], now: number = Date.now())
   return `${dayKey(now)} · build · ${mutations.length} file(s)${detail}`;
 }
 
-
-// ===========================================================================
-// Build log (audit externe F3)
-// ===========================================================================
+// Build log
 
 /**
- * Fusionne `line` dans la section « ## Build log » de `text` (max `max`
- * entrées, les plus récentes). Le titre doit être une LIGNE EXACTE : un
- * « ## Build logs » ou « ## Build log archive » de l'apprenant n'est ni
- * renommé ni vidé — sans ligne exacte, la section est ajoutée en fin de
- * fichier. La section s'arrête au prochain titre : les sections suivantes
- * (ex. « ## Pending decision ») sont réattachées intactes. Pure : aucun fs,
- * directement testable.
+ * Merge `line` into the `## Build log` section (newest `max` entries kept). The
+ * heading must be an EXACT line — a similar learner heading ("## Build logs",
+ * "## Build log archive") is never renamed or cleared, and without the exact
+ * heading the section is appended at the end. The section ends at the next
+ * heading; later sections are re-attached intact. Pure: no fs, directly testable.
  */
 export function mergeBuildLog(text: string, line: string, max: number): string {
 	const section = "## Build log";

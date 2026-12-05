@@ -45,12 +45,17 @@ hc run --bg --name compagnon-builder-<N> \
   `pi-mistral-subscription`, devenait inutilisable et le child mourait sur
   « No API key found for mistral »). `-na` (`--no-approve`) garde le run non interactif :
   aucun prompt de confiance projet ne peut le bloquer.
-- **Watchdog de démarrage (30 s)** : tant que le child n'a produit aucun tour, `hc wait` se
-  fait par tranches de 30 s (90 s max) et le texte du terminal est inspecté. Sortie fatale
-  (`No API key found for`, `credentials_not_configured`, `provider_not_found`, `Use /login
-  to log into a provider`) ou terminal `idle` sans tour → kill + étape re-pending **en ~30 s**,
-  avec la sortie du terminal en `stderr`. Le timeout global de 15 min reste le seul recours
-  pour un child qui *tourne* mais n'aboutit pas.
+- **Watchdog de démarrage** : tant que le child n'a produit aucun tour, `hc wait` se fait par
+  tranches de 30 s et le texte du terminal est inspecté. Une sortie fatale (`No API key found
+  for`, `credentials_not_configured`, `provider_not_found`, `Use /login to log into a
+  provider`) coupe le builder **dès le premier contrôle (quelques secondes)** ; un child qui
+  ne démarre toujours pas après 90 s est coupé aussi (`BUILDER_STARTUP_MAX_WAIT_MS`) — un
+  démarrage lent n'est jamais tué à 30 s pour autant. L'étape redevient pending avec la
+  sortie du terminal en `stderr`. Le timeout global de 15 min reste le seul recours pour un
+  child qui *tourne* mais n'aboutit pas.
+- **Agent-dir impossible à préparer = fail fast** : le builder ne retombe JAMAIS sur le vrai
+  agent dir (le gate y serait chargé). `sessions/` n'est pas partagé : les sessions du
+  builder restent dans le dossier temporaire, jamais dans le picker du teacher.
 - Provider + modèle hérités de la session du teacher (pas le défaut de l'agent dir). Lecture
   du résultat par l'extension : `hc wait` + `hc get --json` + `hc read --json` (API CLI JSON,
   jamais d'écran) — pas de `hc send`.

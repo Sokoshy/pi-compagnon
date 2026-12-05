@@ -1,26 +1,11 @@
 /**
  * compagnon_question — checkpoint & onboarding picker for pi-compagnon.
- *
- * ONE question, 2-4 options with optional descriptions, plus a final
- * "Type something." entry (free-form answer) in the TUI component. Adapted
- * from pi's examples/extensions/question.ts, degraded per mode instead of
- * blocking (doc/08 §Règles de code 1-2, doc/02 §Tool compagnon_question):
- *
- *   TUI        -> ctx.ui.custom() picker (no timeout: a human is watching);
- *                 ctx.ui.select() fallback if custom() is unavailable;
- *                 plain-text fallback if the dialog itself fails.
- *   RPC        -> ctx.ui.select() dialog with RPC_DIALOG_TIMEOUT_MS (D14)
- *                 because external UIs only render strings.
- *   print/json -> immediate plain-text fallback: never a dialog, never a
- *                 pending await (hasUI === false).
- *
- * Approval (D11): details.grantedImplement is true only when the call declared
- * grants: "implement" AND the human picked one of the listed options. A custom
- * (typed) answer, a cancellation, a dialog timeout and the text fallback are
- * NOT an approval, so the gate never unlocks on them.
- *
- * No screen/stderr parsing, no external dependency (TypeBox and the pi API are
- * hosted by pi), erasable TypeScript only.
+ * Contract: doc/08 §Règles de code 1-2, doc/02 §Tool compagnon_question.
+ * Pourquoi du format dégradé : la question ne doit JAMAIS bloquer le LLM — sans UI
+ * (print/json) l'instruction repart en texte brut (jamais de dialogue, jamais
+ * d'await) ; en RPC le dialogue est borné (RPC_DIALOG_TIMEOUT_MS) puis dégrade en
+ * texte ; en TUI jamais de timeout (un humain est devant l'écran).
+ * No screen/stderr parsing ; erasable TypeScript only (doc/09).
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -35,9 +20,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
-// ---------------------------------------------------------------------------
 // Contract
-// ---------------------------------------------------------------------------
 
 export interface CompagnonQuestionDetails {
 	question: string;
@@ -50,8 +33,8 @@ export interface CompagnonQuestionDetails {
 	delegated?: boolean;
 }
 
-/** Hook deciding whether an approved implementation step is delegated (doc/07). */
 export interface QuestionToolOptions {
+	/** Hook deciding whether an approved implementation step is delegated (doc/07). */
 	onApproval?: (question: string, label: string) => "delegate" | "grant";
 }
 
@@ -110,9 +93,7 @@ const CompagnonQuestionParamsSchema = Type.Object({
 	),
 });
 
-// ---------------------------------------------------------------------------
 // Result helpers (details shape is identical for every outcome)
-// ---------------------------------------------------------------------------
 
 function detailsFor(
 	question: string,
@@ -198,10 +179,7 @@ function noAnswerResult(
 	return textResult(NO_ANSWER_HINT, detailsFor(question, header, options, null, false, false));
 }
 
-/**
- * print / json (and any mode without UI): hand the question back to the model
- * as a plain-text instruction. Never dialogs, never await.
- */
+/** print/json (no UI): the question goes back to the model as plain text — never a dialog, never an await. */
 function headlessResult(
 	question: string,
 	header: string | undefined,
@@ -221,9 +199,7 @@ function headlessResult(
 	return textResult(lines.join("\n"), detailsFor(question, header, options, null, false, false));
 }
 
-// ---------------------------------------------------------------------------
 // Validation (our own refusal message: pi-schema must not pre-empt it)
-// ---------------------------------------------------------------------------
 
 function validateQuestion(
 	question: string,
@@ -249,9 +225,8 @@ function dialogTitle(header: string | undefined, question: string): string {
 	return header ? `${header} — ${question}` : question;
 }
 
-// ---------------------------------------------------------------------------
+/** Escape and a failed custom() both yield undefined: the caller falls back to ctx.ui.select(). */
 // TUI: custom picker (options + descriptions + "Type something.")
-// ---------------------------------------------------------------------------
 
 type DisplayOption = CompagnonQuestionOption & { isOther?: boolean };
 
@@ -260,11 +235,6 @@ type TuiChoice =
 	| { kind: "custom"; answer: string }
 	| { kind: "cancelled" };
 
-/**
- * Free-form answers use a sentinel object instead of null, so that an explicit
- * Escape (a real cancellation) stays distinguishable from `custom()` returning
- * undefined (component unavailable -> select fallback).
- */
 async function pickWithTui(
 	ctx: ExtensionContext,
 	question: string,
@@ -473,9 +443,7 @@ async function askInTui(
 	return writtenResult(question, header, options, choice.answer);
 }
 
-// ---------------------------------------------------------------------------
 // RPC: one select dialog, descriptions folded into the option strings
-// ---------------------------------------------------------------------------
 
 async function askInRpc(
 	ctx: ExtensionContext,
@@ -506,7 +474,6 @@ async function askInRpc(
 
 	if (picked === undefined) return noAnswerResult(question, header, options);
 
-	// Some clients echo the label without its description: accept both shapes.
 	let index = optionStrings.indexOf(picked);
 	if (index < 0) index = labels.indexOf(picked);
 	if (index >= 0) return selectedResult(question, header, options, index, grants, delegation(question, options[index].label, grants, onApproval));
@@ -514,10 +481,6 @@ async function askInRpc(
 	return writtenResult(question, header, options, picked);
 }
 
-/**
- * An approved implementation step is delegated to the builder only when the
- * orchestrator's hook says so (doc/07). No hook, no grants → normal approval.
- */
 function delegation(
 	question: string,
 	label: string,
@@ -532,9 +495,7 @@ function delegation(
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Registration
-// ---------------------------------------------------------------------------
 
 export function registerQuestionTool(pi: ExtensionAPI, opts: QuestionToolOptions = {}): void {
 	pi.registerTool({

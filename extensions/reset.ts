@@ -1,38 +1,10 @@
 /**
- * Project notes reset — a pure module.
- *
- * Faithful TypeScript port of vibe-wise `skills/reset/reset.py` (MIT,
- * Copyright (c) 2026 Noah Kim, see THIRD-PARTY-NOTICES.md), minus Python and
- * minus the CLI: preview in read-only, confirm against a fingerprint, back
- * everything up, then replace the notes atomically.
- *
- * Contract: doc/03-ETAT-APPRENANT.md §Reset (the 6 steps), doc/04-COMMANDES.md
- * (`/compagnon reset`). Constraints (doc/09-ARCHITECTURE.md): pure — `node:*`
- * built-ins plus the relative `./state.ts`; no pi import, no side effect at
- * import time.
- *
- * Guarantees (doc/03 §Reset, ported 1:1):
- * - a preview never touches a byte;
- * - a confirmation is bound to the exact state directory AND the exact note
- *   contents (SHA-256), so a stale token or a token from another project is
- *   refused before any write — "nothing is lost";
- * - a complete backup lands in `<state>/backups/reset-<ISO>-<rand>/` before
- *   the first write, and a failed backup leaves the active notes untouched;
- * - each note is replaced by a rename of a fully written `.new-<name>` file
- *   (atomic per file); a partial failure reports the backup path;
- * - the global deck (`~/.compagnon/pi/**`), other projects and any file that is
- *   not one of the three notes are never touched, and symlinks are never
- *   followed.
- *
- * Error policy (deliberate, documented because it differs from the rest of the
- * package): the *data* paths return statuses instead of throwing — a stale or
- * missing confirmation, no notes, a failed backup, a partial replacement. But
- * a NON-REGULAR note (symlink, directory, unreadable entry) THROWS, exactly
- * like the Python reference (`snapshot()` raises ValueError): the caller
- * cannot silently reset around an entry it does not own. The `index.ts` command
- * handler wraps `snapshot()`/`reset()` in try/catch and reports the message;
- * nothing here is called on a hot path (no session start, no tool call), so a
- * throw can never block a coding session.
+ * Project notes reset — port of vibe-wise `skills/reset/reset.py` (MIT, Noah Kim):
+ * preview is read-only, a confirmation is bound to a SHA-256 fingerprint, a
+ * complete backup lands before the first write, then each note is replaced by an
+ * atomic rename. Pure: `node:*` + `./state.ts`. Contract: doc/03 §Reset, doc/04.
+ * Constraints (doc/09): no pi import, no side effect at import; data paths return
+ * statuses, a NON-REGULAR note throws like the Python reference.
  */
 
 import crypto from "node:crypto";
@@ -43,7 +15,6 @@ import { discoverStateDir } from "./state.ts";
 /** The three notes this module owns (doc/03). Nothing else is ever written. */
 const NOTE_NAMES: readonly string[] = ["profile.md", "progress.md", "project-map.md"];
 
-/** Sub-directory holding the reset backups (doc/03 §Reset, step 3). */
 const BACKUPS_DIR_NAME = "backups";
 
 export interface ResetPreview {
@@ -62,16 +33,11 @@ export interface ResetResult {
 }
 
 /**
- * Fresh note contents (port of `FRESH` in reset.py, adapted to
- * skills/compagnon/state-templates.md): learning stays active, onboarding
- * restarts from scratch (`Onboarding: incomplete` + `Onboarding reset: pending`
- * + the remaining-questions line the restore step reads), and no event of the
- * previous life survives. A reset is PROJECT-only: the remaining questions are
- * the project ones (situation, stack familiarity, project goal, domain) — the
- * global experience, overall goal and preferences live in the harness-wide
- * `learner.md` (config.ts `learnerProfilePath()`), which this flow never
- * touches, so they are re-read, never re-asked. A new object on every call:
- * callers may mutate it.
+ * Fresh note contents (port of `FRESH` in reset.py): learning stays active,
+ * onboarding restarts from scratch, no event of the previous state survives.
+ * A reset is PROJECT-only — the harness-wide learner.md (config.ts
+ * `learnerProfilePath()`) is never touched, so global answers are re-read, never
+ * re-asked. A new object on every call: callers may mutate it.
  */
 export function freshTemplates(): Record<string, string> {
   return {
@@ -90,12 +56,10 @@ export function freshTemplates(): Record<string, string> {
   };
 }
 
-/** `<state>/backups` — parent of every reset backup (doc/03 step 3). */
 export function backupsDir(state: string): string {
   return path.join(state, BACKUPS_DIR_NAME);
 }
 
-/** `lstat` without throwing: `null` when the entry is absent or unreachable. */
 function lstatOrNull(target: string): fs.Stats | null {
   try {
     return fs.lstatSync(target);
@@ -104,24 +68,21 @@ function lstatOrNull(target: string): fs.Stats | null {
   }
 }
 
+/** Python `str(error)`-ish renderer for messages mirrored from reset.py. */
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Python `str(error)`-ish renderer for the messages mirrored from reset.py. */
 function isMissing(error: unknown): boolean {
   return (error as { code?: string } | null)?.code === "ENOENT";
 }
 
 /**
- * Snapshot of the project's learning notes: the state directory (discovered
- * exactly like the restore path), the bytes of the three notes that exist, and
- * a fingerprint binding identity + presence + content.
- *
- * Throws (port of `ValueError`/`OSError`) on a NON-REGULAR note: a symlink or a
- * directory where `profile.md` (etc.) should be is refused rather than read.
- * Absent notes are simply missing from `notes` (a partial state resets only
- * what exists). No state directory → `{ state: null, notes: {}, fingerprint: null }`.
+ * Snapshot of the project's learning notes: state dir, the bytes of the three
+ * notes that exist, and a fingerprint binding identity + presence + content.
+ * Throws (port of `ValueError`/`OSError`) on a NON-REGULAR note — a symlink or
+ * directory where a note should be is refused rather than read. Absent notes are
+ * simply missing; no state directory → all null.
  */
 export function snapshot(cwd: string): {
   state: string | null;
@@ -156,7 +117,6 @@ export function snapshot(cwd: string): {
   return { state, notes, fingerprint: digest.digest("hex") };
 }
 
-/** Absolute, existing project directory (reset.py: `absolute` + `is_dir`). */
 function resolveProject(cwd: string): string {
   const message = "Use an existing absolute project working directory.";
   if (typeof cwd !== "string" || cwd.trim() === "" || !path.isAbsolute(cwd)) throw new Error(message);
@@ -174,7 +134,7 @@ function resolveProject(cwd: string): string {
   }
 }
 
-/** `reset-20261128T120000Z-` + randomness (reset.py: mkdtemp with that prefix). */
+/** `reset-<ISO>-<rand>` backup name (reset.py: mkdtemp with that prefix). */
 function backupName(now: Date): string {
   const iso = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
   const random = crypto.randomBytes(4).toString("hex");
@@ -196,7 +156,7 @@ function makeBackupDir(parent: string): string {
   throw new Error(`Could not create a fresh backup directory in ${parent}`);
 }
 
-/** Write a file with a path (testable) and flush it to disk before returning. */
+/** Write a file and flush it to disk before returning — the backup survives a crash. */
 function writeFileSynced(file: string, data: string | Buffer): void {
   fs.writeFileSync(file, data, { mode: 0o600 });
   const fd = fs.openSync(file, "r+");
@@ -231,18 +191,11 @@ function failed(error: string, backupDir?: string): ResetResult {
 }
 
 /**
- * Preview, then reset on an explicit confirmation (port of `reset.py`).
- *
- * - `confirmation` absent → `{ status: "preview", … }` and NOTHING is written.
- * - no notes at all → `{ status: "no_notes" }` (nothing to reset, nothing created).
- * - `confirmation` ≠ fingerprint (stale notes, other project) →
- *   `{ status: "stale" }` and NOTHING is reset.
- * - otherwise: complete backup → re-snapshot check → atomic per-file rename.
- *   A failed backup leaves the notes intact; a partial replacement keeps the
- *   complete backup and returns `{ status: "failed", backupDir }`.
- *
- * Throws only on the paths the Python reference raises on: a non-absolute or
- * non-directory cwd, and a non-regular note (see the module header).
+ * Preview, then reset only on an explicit confirmation (port of `reset.py`):
+ * no token → preview, NOTHING written; no notes → `no_notes`; token ≠
+ * fingerprint → `stale`, NOTHING reset; otherwise complete backup → re-snapshot
+ * check → atomic per-file rename. A failed backup leaves the notes intact; a
+ * partial replacement returns `{ status: "failed", backupDir }`.
  */
 export function reset(cwd: string, confirmation?: string): ResetPreview | ResetResult {
   const project = resolveProject(cwd);

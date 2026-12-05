@@ -1,20 +1,10 @@
 /**
- * Global settings persistence for pi-compagnon — a pure module.
- *
- * Owns `~/.compagnon/pi/config.json`: defaults, tolerant load, atomic save.
- * Shared by the gate, the dial and the mode commands (tasks/decisions.md D13).
- *
- * Harness isolation: global state lives in a per-harness directory
- * (`~/.compagnon/pi/` for pi, `~/.compagnon/opencode/` for OpenCode) so two
- * harnesses never fight over one deck. The project `.compagnon/` stays
- * shared: same learner, one harness at a time. `migrateLegacyGlobalDir()`
- * copies `config.json`/`deck.json`/`concepts.json` once from the legacy
- * `~/.compagnon/` (never deleted, marker file `.migrated-pi`).
- *
- * Contract: README §Configuration, doc/03 §Deux emplacements,
- * doc/05-DIAL-ET-GATE.md (defaults), doc/06 (dashboard port).
- * Constraints (doc/09): pure — `node:*` built-ins only, no pi/TypeBox import,
- * and never throws: learning must never prevent a coding session from starting.
+ * Global settings persistence: owns `~/.compagnon/pi/config.json` (defaults,
+ * tolerant load, atomic save). Pure module.
+ * Contract: README §Configuration, doc/03 §Deux emplacements, doc/05, doc/06.
+ * Constraints (doc/09): `node:*` only, no pi/TypeBox import, never throws.
+ * One-time legacy migration copies the state files once (marker `.migrated-pi`;
+ * the legacy dir is never deleted) — see migrateLegacyGlobalDir.
  */
 
 import fs from "node:fs";
@@ -24,16 +14,10 @@ import path from "node:path";
 /** `~/.compagnon/` global directory name (cross-project state). */
 export const LEARN_BUILD_DIR_NAME = ".compagnon";
 /**
- * Per-harness sub-directory inside the global directory: pi owns `pi/`
- * (`~/.compagnon/pi/`), OpenCode owns `opencode/`. Isolates the shared legacy
- * root so two harnesses never write the same files.
- */
+/** Per-harness subdir (`pi/`): isolates the shared legacy root so two harnesses never write the same files. */
 export const HOST_DIR_NAME = "pi";
-/** Settings file inside the host directory. */
 export const CONFIG_FILE_NAME = "config.json";
-/** Marker written into the legacy `~/.compagnon/` once migration has run. */
 export const MIGRATION_MARKER_NAME = ".migrated-pi";
-/** State files copied by the one-time legacy migration (host dir names). */
 const MIGRATABLE_FILE_NAMES = ["config.json", "deck.json", "concepts.json"] as const;
 
 export type CompagnonGate = "on" | "off";
@@ -41,23 +25,17 @@ export type CompagnonMode = "sidecar" | "inline" | "light" | "off";
 export type CompagnonBuilder = "auto" | "hc" | "subagent";
 
 export interface CompagnonDashboardConfig {
-  /** Open the system browser once per session at startup (default FALSE: the
-   *  server starts with the session, the browser only via /compagnon dashboard open).
-   *  Toggle: /compagnon dashboard auto-open on|off. */
+  /** Open the system browser once per session at startup — default false: the server starts with the session, the browser only via `/compagnon dashboard`. */
   autoOpen: boolean;
   port: number;
 }
 
 export interface CompagnonConfig {
-  /** Autonomy dial, 0-5 (doc/05). */
   level: number;
   /** Approval gate: read-only by default, writes blocked when armed. */
   gate: CompagnonGate;
-  /** Where teaching happens: sidecar chat, inline, light, off. */
   mode: CompagnonMode;
-  /** Who runs implementation steps. */
   builder: CompagnonBuilder;
-  /** Local dashboard behaviour. */
   dashboard: CompagnonDashboardConfig;
 }
 
@@ -71,10 +49,8 @@ const MODES: readonly CompagnonMode[] = ["sidecar", "inline", "light", "off"];
 const BUILDERS: readonly CompagnonBuilder[] = ["auto", "hc", "subagent"];
 
 /**
- * User home directory: `process.env.HOME` first on POSIX. Node's
- * `os.homedir()` follows a live `$HOME`, but Bun resolves it once at startup,
- * so the explicit read keeps the tests (and `HOME=` overrides) working on
- * both runtimes.
+ * `process.env.HOME` first on POSIX: Bun resolves `os.homedir()` once at
+ * startup, so the explicit read keeps `HOME=` overrides (tests) working on both runtimes.
  */
 function homeDir(): string {
   if (process.platform !== "win32") {
@@ -84,7 +60,6 @@ function homeDir(): string {
   return os.homedir();
 }
 
-/** `~/.compagnon/pi` — pi's global directory (dirname only; may not exist yet). */
 export function compagnonDir(): string {
   return path.join(homeDir(), LEARN_BUILD_DIR_NAME, HOST_DIR_NAME);
 }
@@ -94,32 +69,22 @@ export function legacyCompagnonDir(): string {
   return path.join(homeDir(), LEARN_BUILD_DIR_NAME);
 }
 
-/** Settings file path (`~/.compagnon/pi/config.json`). */
 export function configFilePath(): string {
   return path.join(compagnonDir(), CONFIG_FILE_NAME);
 }
 
 /**
- * Global learner profile (`~/.compagnon/pi/learner.md`): the harness-wide
- * experience, overall goal and preferences, reused by every project. The
- * project `.compagnon/profile.md` overrides its preferences per project.
+ * Global learner profile (`~/.compagnon/pi/learner.md`): harness-wide experience,
+ * goal and preferences — the project `.compagnon/profile.md` overrides them per project.
  */
 export function learnerProfilePath(): string {
   return path.join(compagnonDir(), "learner.md");
 }
 
 /**
- * One-time migration from the legacy `~/.compagnon/` to this harness's
- * `~/.compagnon/pi/`: copy `config.json`, `deck.json` and `concepts.json`
- * once, when no marker file is present.
- *
- * A missing host directory is staged and renamed into place, so it appears
- * with all its files at once or not at all. If the host directory already
- * exists (created by an older run), only the missing files are copied and
- * existing host state is never overwritten. The legacy directory is NEVER
- * deleted nor modified beyond the marker, and any failure is swallowed
- * (fail-open): learning must never prevent a session from starting — the next
- * start simply retries. Never throws.
+ * One-time copy of config/deck/concepts from legacy `~/.compagnon/` into the host
+ * dir — staged + renamed (all-at-once), never overwriting existing host state, legacy
+ * never deleted (marker `.migrated-pi`). Fail-open: never throws, the next start retries.
  */
 export function migrateLegacyGlobalDir(): void {
   try {
@@ -233,7 +198,6 @@ function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallb
   return allowed.includes(normalized as T) ? (normalized as T) : fallback;
 }
 
-/** Integers inside [min, max]; anything else keeps the default. */
 function pickInt(value: unknown, min: number, max: number, fallback: number): number {
   if (typeof value !== "number" || !Number.isInteger(value)) return fallback;
   return value >= min && value <= max ? value : fallback;
@@ -244,9 +208,8 @@ function pickBoolean(value: unknown, fallback: boolean): boolean {
 }
 
 /**
- * Merge unknown JSON into a valid config, field by field, over the defaults:
- * a missing, mistyped or out-of-range field keeps its default rather than
- * failing the whole file.
+ * Merge unknown JSON over the defaults field by field: a missing, mistyped or
+ * out-of-range field keeps its default — a corrupt/partial file never fails the load.
  */
 export function normalizeConfig(raw: unknown): CompagnonConfig {
   const defaults = defaultConfig();
@@ -275,10 +238,7 @@ export function loadConfig(): CompagnonConfig {
   }
 }
 
-/**
- * Persist settings atomically (write a sibling temp file, then rename) and
- * create the directory when needed. Returns `false` instead of throwing.
- */
+/** Atomic save (temp sibling + fsync + rename, dir created); returns `false` instead of throwing. */
 export function saveConfig(cfg: CompagnonConfig): boolean {
   const dir = compagnonDir();
   const file = path.join(dir, CONFIG_FILE_NAME);

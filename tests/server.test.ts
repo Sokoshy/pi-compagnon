@@ -73,7 +73,7 @@ test("audit n°3 F4: un POST avorté (Content-Length, demi-corps, close) ne lais
 	aborted.write(`POST /api/answer HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: 50\r\n\r\n{"quiz`);
 	aborted.end(); // close PROPRE du côté client (FIN), sans error
 	// « finish » = l'écriture est partie ; le serveur, lui, n'a jamais de `end`
-	// HTTP — c'est exactement le cas F4 (frame async en suspens côté serveur).
+	// HTTP — c'est exactement une frame async en suspens côté serveur.
 	await new Promise((res) => aborted.on("finish", res));
 	// le serveur doit répondre normalement juste après
 	const after = await fetch(`http://127.0.0.1:${port}/api/health`);

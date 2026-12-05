@@ -1,30 +1,10 @@
 /**
- * Reset — port of vibe-wise `tests/test_reset.py` (MIT, Copyright (c) 2026
- * Noah Kim) to the pure module `extensions/reset.ts`.
- *
- * The Python suite drives the CLI as a subprocess and patches `Path.write_bytes`
- * / `os.replace`; here the module is called directly and the failure paths are
- * injected by patching `node:fs` (same three cases: backup write, atomic
- * replace, symlinked backup directory).
- *
- * The 15 cases (doc/03-ETAT-APPRENANT.md §Reset):
- *  1. preview + cancel touch nothing
- *  2. reset backs up only the notes and restarts onboarding
- *  3. nested directory + legacy state
- *  4. `.compagnon` preferred, legacy untouched
- *  5. nearest state; worktree / nested repo boundaries
- *  6. without git, the parent's notes are never reset
- *  7. no state / empty state create nothing
- *  8. partial state + repeated resets preserve each backup
- *  9. a stale confirmation is rejected before any write
- * 10. a confirmation cannot target another project
- * 11. a symlinked state is not followed
- * 12. non-regular notes are rejected
- * 13. a symlinked backup directory is rejected before any change
- * 14. a failed backup does not modify the active notes
- * 15. a failed replacement keeps the complete backup and reports the failure
- *
- * Run: `node --test tests/reset.test.ts`
+ * Reset — port of vibe-wise `tests/test_reset.py` (MIT, Noah Kim) to pure
+ * extensions/reset.ts; the Python suite's Path.write_bytes / os.replace patches
+ * become node:fs patches here (backup write, atomic replace, symlinked backup
+ * dir). The 15 cases (doc/03 §Reset): preview/cancel, backup + onboarding
+ * restart, discovery boundaries, confirmation binding, symlinks, injected
+ * failures. Run: `node --test tests/reset.test.ts`
  */
 
 import { test } from "node:test";
