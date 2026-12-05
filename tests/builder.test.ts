@@ -17,7 +17,10 @@ import path from "node:path";
 import type { spawnSync } from "node:child_process";
 
 import {
+  BUILDER_STARTUP_MAX_WAIT_MS,
+  BUILDER_STARTUP_WATCHDOG_MS,
   BUILDER_TIMEOUT_MS,
+  FATAL_CHILD_PATTERNS,
   KILL_GRACE_MS,
   LB_BUILDER_PROMPT,
   buildHcRunArgs,
@@ -25,8 +28,10 @@ import {
   createBuilder,
   detectHcAvailable,
   extractAssistantText,
+  filterBuilderSettings,
   getPiInvocation,
   hcTaskPrompt,
+  isFatalChildOutput,
   parseGitPorcelain,
   resolveBuilderLevel,
   tailText,
@@ -146,7 +151,8 @@ test("buildHcRunArgs: structure, labels herdr optionnels, `--` avant pi, step li
   const dd = args.indexOf("--");
   assert.ok(dd > 0, "`--` présent avant le programme");
   assert.equal(args[dd + 1], "pi");
-  assert.equal(args[dd + 2], "-ne"); // le builder n'hérite jamais du gate (D26)
+  assert.equal(args[dd + 2], "-na"); // session pi normale ; -na coupe le prompt de confiance
+  assert.ok(!args.includes("-ne"), "`-ne` couperait les packages providers (bug mistral)")
   assert.equal(args[dd + 3], "--"); // audit F4 : fin d'options avant le prompt
   // Vecteur 6 : le texte hostile est UN seul élément argv, jamais éclaté ni shell-évalué.
   assert.equal(args[dd + 4], hcTaskPrompt(HOSTILE));
@@ -164,7 +170,7 @@ test("buildSubagentArgs: ordre des flags doc/07, --model optionnel, Task: litté
     "json",
     "-p",
     "--no-session",
-    "-ne",
+    "-na",
     "--append-system-prompt",
     "/tmp/x/compagnon-builder.md",
     "--tools",
@@ -182,6 +188,7 @@ test("buildSubagentArgs: ordre des flags doc/07, --model optionnel, Task: litté
 
 // ---------------------------------------------------------------------------
 // Vecteur 11 — provider + credentials (fail fast, --agent-dir)
+// Vecteur 12 — watchdog de démarrage (30 s)
 // ---------------------------------------------------------------------------
 
 test("buildHcRunArgs: agentDir optionnel → --agent-dir après provider/model, avant le `--` final", () => {
@@ -202,6 +209,53 @@ test("buildSubagentArgs: agentDir optionnel → --agent-dir après --model, avan
   assert.ok(a.indexOf("--agent-dir") < a.lastIndexOf("--"));
   const noDir = buildSubagentArgs("/tmp/x/p.md", STEP, "m1", "prov1");
   assert.ok(!noDir.includes("--agent-dir"));
+});
+
+test("filterBuilderSettings: retire pi-compagnon, garde tous les autres packages", () => {
+  const settings = {
+    packages: [
+      "npm:@ff-labs/pi-fff@0.11.0",
+      "git:github.com/Sokoshy/pi-mistral-subscription",
+      "git:github.com/Sokoshy/pi-compagnon",
+    ],
+    extensions: ["-extensions/omarchy/extensions/backdrop.ts", "./extensions/pi-compagnon"],
+    defaultProvider: "mistral",
+    defaultModel: "deepseek-v4-1-flash-1017",
+  };
+  const out = filterBuilderSettings(settings);
+  assert.deepEqual(out.packages, ["npm:@ff-labs/pi-fff@0.11.0", "git:github.com/Sokoshy/pi-mistral-subscription"]);
+  assert.deepEqual(out.extensions, ["-extensions/omarchy/extensions/backdrop.ts"]);
+  // Le reste de la config du teacher est conservé tel quel.
+  assert.equal(out.defaultProvider, "mistral");
+  assert.equal(out.defaultModel, "deepseek-v4-1-flash-1017");
+  assert.equal(settings.packages.length, 3, "l'entrée n'est pas mutée");
+});
+
+test("filterBuilderSettings: tolérant (non-objet, listes absentes ou non-tableaux) — jamais de throw", () => {
+  assert.deepEqual(filterBuilderSettings(undefined), {});
+  assert.deepEqual(filterBuilderSettings(null), {});
+  assert.deepEqual(filterBuilderSettings("nope"), {});
+  assert.deepEqual(filterBuilderSettings([1, 2]), {});
+  assert.deepEqual(filterBuilderSettings({ packages: "git:x" }), { packages: "git:x" });
+  assert.deepEqual(filterBuilderSettings({ packages: [42, { source: "pi-compagnon" }] }), {
+    packages: [42, { source: "pi-compagnon" }],
+  });
+});
+
+test("isFatalChildOutput: reconnaît la sortie provider fatale, ignore un child sain", () => {
+  const dead = "Error: No API key found for mistral.\n\nUse /login to log into a provider via OAuth or API key.";
+  assert.equal(isFatalChildOutput(dead), "No API key found for");
+  assert.equal(isFatalChildOutput('{"status":"not_ready","reason":"credentials_not_configured"}'), "credentials_not_configured");
+  assert.equal(isFatalChildOutput("provider_not_found"), "provider_not_found");
+  assert.equal(isFatalChildOutput(""), null);
+  assert.equal(isFatalChildOutput("Implémente UNIQUEMENT cette étape : ajoute foo.ts"), null);
+  assert.ok(FATAL_CHILD_PATTERNS.length > 0);
+});
+
+test("watchdog: la tranche d'attente est de 30 s avant le premier tour, 90 s max de veille", () => {
+  assert.equal(BUILDER_STARTUP_WATCHDOG_MS, 30_000);
+  assert.ok(BUILDER_STARTUP_MAX_WAIT_MS >= BUILDER_STARTUP_WATCHDOG_MS);
+  assert.ok(BUILDER_STARTUP_MAX_WAIT_MS < BUILDER_TIMEOUT_MS, "le watchdog doit couper bien avant les 15 min");
 });
 
 test("vecteur 11: provider inconnu → fail fast ok:false, AUCUN spawn (mode subagent)", async () => {

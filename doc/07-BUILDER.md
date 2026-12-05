@@ -13,11 +13,9 @@
 
 ```sh
 hc run --bg --name compagnon-builder-<N> \
-```sh
-hc run --bg --name compagnon-builder-<N> \
   --label herdr.space=<sp> --label herdr.tab=<tb>   # optionnel, affichage pane Herdr
   --cwd <repo> \
-  pi -ne --provider <session> --model <session> "Implémente UNIQUEMENT cette étape approuvée : <étape>. Ne touche à rien
+  pi -na --agent-dir <tmp> --provider <session> --model <session> "Implémente UNIQUEMENT cette étape approuvée : <étape>. Ne touche à rien
       d'autre. Lance les tests. Termine par un résumé (fichiers, décisions,
       tests/résultats)."
 ```
@@ -31,15 +29,31 @@ hc run --bg --name compagnon-builder-<N> \
   `ctx.modelRegistry.getProviderAuthStatus(provider).configured === false`, le builder n'est
   **pas** lancé (le défaut de l'agent dir — ex. mistral sans clé — ne doit jamais être utilisé)
   et l'étape redevient pending immédiatement avec l'erreur explicite.
-- Si la clé vient de l'**environnement** (source `environment`/`runtime`, donc pas sur disque),
-  elle est écrite dans un **agent-dir jetable** (`auth.json` 0600 + symlinks vers le vrai agent
-  dir) passé au child via `--agent-dir` — jamais en argv ni en label. Le terminal hc, dont
-  l'env est celui du core hc et non du teacher, s'authentifie ainsi quand même. Source
-  `stored` : rien à passer, `auth.json` partagé sur disque suffit.
-- `-ne` : le builder ne charge JAMAIS l'extension (le gate ne peut pas le bloquer, pas de
-  récursion) ; provider+ modèle hérités de la session du teacher (pas le défaut de
-  l'agent dir). Lecture du résultat par l'extension : `hc wait` + `hc get --json` +
-  `hc read --json` (API CLI JSON, jamais d'écran) — pas de `hc send`.
+- **Agent-dir jetable pour TOUT child** : le builder ne tourne jamais sur le vrai agent dir.
+  Un dossier temporaire reprend l'agent dir par symlinks, **sauf** `settings.json` et
+  `auth.json` :
+  - `settings.json` (0600) = copie du vrai **sans les entrées `pi-compagnon`** → le gate ne
+    peut jamais charger dans le child, pas de récursion (D26), alors que **toutes les autres
+    extensions providers** restent chargées ;
+  - `auth.json` (0600) = copie du vrai `auth.json` (les credentials `stored` — ex. `mistral`
+    en OAuth — se résolvent dès que l'extension qui enregistre le provider est chargée), ou,
+    pour une clé `environment`/`runtime` (l'env du terminal hc est celui du core hc, pas du
+    teacher), l'entrée `{provider: {type:"api_key", key}}`. La clé n'apparaît jamais en argv
+    ni dans un label.
+- **`-na`, PAS `-ne`** : le child est une session pi normale (`--no-extensions` coupait aussi
+  les packages providers — un provider enregistré par extension, comme
+  `pi-mistral-subscription`, devenait inutilisable et le child mourait sur
+  « No API key found for mistral »). `-na` (`--no-approve`) garde le run non interactif :
+  aucun prompt de confiance projet ne peut le bloquer.
+- **Watchdog de démarrage (30 s)** : tant que le child n'a produit aucun tour, `hc wait` se
+  fait par tranches de 30 s (90 s max) et le texte du terminal est inspecté. Sortie fatale
+  (`No API key found for`, `credentials_not_configured`, `provider_not_found`, `Use /login
+  to log into a provider`) ou terminal `idle` sans tour → kill + étape re-pending **en ~30 s**,
+  avec la sortie du terminal en `stderr`. Le timeout global de 15 min reste le seul recours
+  pour un child qui *tourne* mais n'aboutit pas.
+- Provider + modèle hérités de la session du teacher (pas le défaut de l'agent dir). Lecture
+  du résultat par l'extension : `hc wait` + `hc get --json` + `hc read --json` (API CLI JSON,
+  jamais d'écran) — pas de `hc send`.
 - `hc wait compagnon-builder-<N>` (jamais de sleep) → `git diff` côté agent principal → **rapport d'implémentation** → validation humaine.
 - Sans herdr-app : fonctionne en CLI (`hc wait`/`hc read`), invisible en pane.
 - Les labels `herdr.space`/`herdr.tab` ne sont **que** de l'affichage : aucun code hc ne les interprète comme de la logique ; ignorés silencieusement ailleurs. **Le cœur ne dépend jamais de herdr-app.**
@@ -54,7 +68,7 @@ L'extension embarque son **propre** spawner (pattern copié de `examples/extensi
 
 ```ts
 spawn(piBinaire, [
-  "--mode", "json", "-p", "--no-session",
+  "--mode", "json", "-p", "--no-session", "-na",
   "--append-system-prompt", "<tmp>/compagnon-builder.md",   // prompt système du builder
   "--tools", "read,write,edit,bash,grep,find,codemode",  // il peut coder (+ codemode pour le batching JS)
   "--model", <modèle du builder>,                     // hérité par défaut

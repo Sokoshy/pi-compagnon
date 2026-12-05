@@ -59,11 +59,21 @@
  *      11): the builder never falls back to the agent-dir default provider
  *      (bug: a model switch mid-session left sessionModel stale → the builder
  *      spawned on the default provider with no API key, then hung 15 min).
- *      When the provider's key is NOT on disk (source environment/runtime),
- *      the resolved key is written to a throwaway --agent-dir (auth.json 0600,
- *      symlinks to the real agent dir) so the hc terminal — whose env is the
- *      hc core's, not the teacher's — still authenticates. The key never
+ *      The child always runs from a throwaway --agent-dir that mirrors the
+ *      real agent dir (symlinks) with a settings.json WITHOUT pi-compagnon (so
+ *      the learning gate can never load) and an auth.json the child can
+ *      resolve: a stored copy of the real one, or the resolved key when the
+ *      source is environment/runtime. Extensions stay loaded — `-ne` is NOT
+ *      used — because provider-registering packages (e.g.
+ *      pi-mistral-subscription, which makes an oauth-typed `mistral` entry
+ *      resolvable at all) are exactly what a builder child needs; `-na` keeps
+ *      the run non-interactive (no project trust prompt). The key never
  *      appears in argv.
+ *  12. child that never starts          → 30 s startup watchdog (vector 12):
+ *      fatal provider output ("No API key found for …") or a terminal still
+ *      idle at turn 0 kills the builder and re-pends the step in ~30 s, never
+ *      15 min; a child that is still booting is given up to 90 s before the
+ *      same verdict.
  *
  * Tests: `node --test tests/builder.test.ts` (pure helpers + inline level +
  * the double-run guard; no real spawn in tests).
@@ -138,6 +148,28 @@ const HC_WAIT_SLICE_MS = 120_000;
 const HC_CMD_TIMEOUT_MS = 30_000;
 const HC_DETECT_TIMEOUT_MS = 3_000;
 const HC_READ_LINES = 1_000;
+/**
+ * Vector 12 — startup watchdog of the hc builder. A child that cannot
+ * authenticate prints its error and then idles for ever (TUI), so the global
+ * 15-min timeout used to be the first feedback. The watchdog inspects the
+ * terminal every 30 s until the first turn starts (or 90 s at most) and
+ * re-pends the step as soon as the failure is visible.
+ */
+export const BUILDER_STARTUP_WATCHDOG_MS = 30_000;
+export const BUILDER_STARTUP_MAX_WAIT_MS = 90_000;
+/** Lines read from the hc terminal while the watchdog is armed (screen tail). */
+const WATCHDOG_READ_LINES = 200;
+/**
+ * Provider/credential failures a child prints right before idling. Matched
+ * case-sensitively against the terminal tail (vector 12) and against the
+ * level-2 child's stderr. Diagnostics only: never control data.
+ */
+export const FATAL_CHILD_PATTERNS = [
+  "No API key found for",
+  "credentials_not_configured",
+  "provider_not_found",
+  "Use /login to log into a provider",
+] as const;
 const SUMMARY_TAIL_CHARS = 6_000;
 const STDERR_TAIL_CHARS = 4_000;
 
@@ -224,7 +256,14 @@ export function buildHcRunArgs(
   const args = ["run", "--bg", "--name", name, "--cwd", step.repo];
   if (labels.space) args.push("--label", `herdr.space=${labels.space}`);
   if (labels.tab) args.push("--label", `herdr.tab=${labels.tab}`);
-  args.push("--", "pi", "-ne"); // -ne: the builder never inherits the learning gate
+  // A NORMAL pi session: no `-ne`. Extensions must load, because a provider
+  // registered by a package (e.g. pi-mistral-subscription, which alone makes
+  // an oauth-typed `mistral` credential resolvable) is unavailable without
+  // them — `-ne` is what made the builder die on "No API key found for
+  // mistral" for 15 min. The learning gate is kept out instead by the
+  // throwaway --agent-dir, whose settings.json omits pi-compagnon (vector 11).
+  // `-na`: no project trust prompt can ever block a non-interactive child.
+  args.push("--", "pi", "-na");
   if (provider) args.push("--provider", provider); // inherit the session's provider,
   if (model) args.push("--model", model); // never the agent dir's default model
   if (agentDir) args.push("--agent-dir", agentDir); // key on env only → child agent dir
@@ -246,7 +285,10 @@ export function buildSubagentArgs(
     "json",
     "-p",
     "--no-session",
-    "-ne", // the builder never inherits the learning gate/extension (D26)
+    // Normal session: extensions load (a package-registered provider such as
+    // pi-mistral-subscription is otherwise unusable). The gate stays out via
+    // the throwaway --agent-dir without pi-compagnon; -na skips project trust.
+    "-na",
     ...(provider ? ["--provider", provider] : []), // the session's provider, never the default
     "--append-system-prompt",
     promptPath,
@@ -323,6 +365,46 @@ export function tailText(text: string, maxChars: number): string {
   const t = text.trim();
   if (t.length <= maxChars) return t;
   return "…\n" + t.slice(t.length - maxChars);
+}
+
+/**
+ * Entries of the pi-compagnon package/extension inside a settings.json. The
+ * builder child must never load them (D26: the learning gate cannot block it),
+ * but it must keep EVERY other entry — provider packages above all.
+ */
+const COMPAGNON_ENTRY = /compagnon/i;
+
+/**
+ * Copy of `settings.json` safe for a builder child: everything kept, except
+ * pi-compagnon entries of `packages`/`extensions` (and any other array of
+ * resource paths that names it). Pure and tolerant: a non-object or a missing
+ * list yields an empty/unchanged settings object, never a throw.
+ */
+export function filterBuilderSettings(settings: unknown): Record<string, unknown> {
+  const src =
+    settings !== null && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>)
+      : {};
+  const out: Record<string, unknown> = { ...src };
+  for (const key of ["packages", "extensions"] as const) {
+    const list = src[key];
+    if (!Array.isArray(list)) continue;
+    out[key] = list.filter((entry) => typeof entry !== "string" || !COMPAGNON_ENTRY.test(entry));
+  }
+  return out;
+}
+
+/**
+ * Vector 12 — the provider/credential failure the child prints before idling
+ * (or before exiting in print mode), or null when the text looks healthy.
+ * Diagnostics only: the match never becomes control data.
+ */
+export function isFatalChildOutput(text: string): string | null {
+  if (!text) return null;
+  for (const pattern of FATAL_CHILD_PATTERNS) {
+    if (text.includes(pattern)) return pattern;
+  }
+  return null;
 }
 
 function tryParseJson(text: string): Record<string, any> | null {
@@ -497,17 +579,27 @@ export function createBuilder(opts: {
   };
 
   /**
-   * Vector 11 — credential inheritance. When the session provider's key is
-   * NOT stored on disk (source "environment"/"runtime"), a spawned builder —
-   * above all the hc terminal, whose environment is the hc CORE's, not the
-   * teacher's — cannot resolve it alone. Write the resolved key into a
-   * throwaway agent dir (every entry of the real agent dir symlinked, plus an
-   * auth.json 0600 holding only this provider's key) and hand its path to the
-   * child as `--agent-dir`. The key never appears in argv or in a label.
-   * Returns null on any failure → the child falls back to its own resolution
-   * (stored auth is on disk and shared, so it still works).
- */
-  const prepareChildAgentDir = (provider: string, apiKey: string): string | null => {
+   * Vector 11 — child agent dir. Every spawned builder (levels 1 and 2) runs
+   * from a throwaway agent dir built here, mirroring the real one:
+   *
+   *  - every entry of the real agent dir is symlinked, EXCEPT
+   *    `settings.json` and `auth.json`;
+   *  - `settings.json` (0600) is a copy of the real one with the
+   *    pi-compagnon package/extension entries removed: the learning gate can
+   *    never load in the child (D26), while every PROVIDER extension still
+   *    does — that is what makes an oauth-typed credential (mistral via
+   *    pi-mistral-subscription) resolvable at all;
+   *  - `auth.json` (0600) is either this provider's resolved key as
+   *    `{type:"api_key"}` (when the source is environment/runtime: the hc
+   *    terminal's env is the hc CORE's, not the teacher's) or a plain copy of
+   *    the real auth.json (stored credentials resolve by themselves once the
+   *    provider extension is loaded).
+   *
+   * The key never appears in argv or in a label. Returns null on any failure →
+   * the child falls back to the real agent dir (same auth, but the gate may
+   * load; the 30 s startup watchdog still bounds the damage).
+   */
+  const prepareChildAgentDir = (provider: string, apiKey?: string): string | null => {
     const base = ensureTmpDir();
     if (!base) return null;
     try {
@@ -515,18 +607,43 @@ export function createBuilder(opts: {
       const agentDir = path.join(base, "agent");
       fs.mkdirSync(agentDir, { recursive: true });
       for (const entry of fs.readdirSync(realDir)) {
-        if (entry === "auth.json") continue;
+        if (entry === "auth.json" || entry === "settings.json") continue;
         try {
           fs.symlinkSync(path.join(realDir, entry), path.join(agentDir, entry));
         } catch {
           /* already linked */
         }
       }
-      fs.writeFileSync(
-        path.join(agentDir, "auth.json"),
-        JSON.stringify({ [provider]: { type: "api_key", key: apiKey } }),
-        { encoding: "utf8", mode: 0o600 },
-      );
+      const settingsPath = path.join(realDir, "settings.json");
+      let settings: unknown = {};
+      try {
+        settings = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as unknown;
+      } catch {
+        settings = {};
+      }
+      fs.writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify(filterBuilderSettings(settings), null, 2), {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+      if (apiKey) {
+        fs.writeFileSync(
+          path.join(agentDir, "auth.json"),
+          JSON.stringify({ [provider]: { type: "api_key", key: apiKey } }),
+          { encoding: "utf8", mode: 0o600 },
+        );
+      } else {
+        // Stored credential: a plain copy keeps `{type:"oauth",…}` entries
+        // resolvable by the provider extension now that it loads. A missing
+        // auth.json must NOT void the whole filtered dir (that would drop the
+        // settings filter and let the gate in) — write an empty store instead.
+        const authPath = path.join(agentDir, "auth.json");
+        try {
+          fs.copyFileSync(path.join(realDir, "auth.json"), authPath);
+        } catch {
+          fs.writeFileSync(authPath, "{}", { encoding: "utf8", mode: 0o600 });
+        }
+        fs.chmodSync(authPath, 0o600);
+      }
       return agentDir;
     } catch {
       return null;
@@ -562,6 +679,16 @@ export function createBuilder(opts: {
     void runCmd("hc", ["kill", name], { timeoutMs: HC_CMD_TIMEOUT_MS }).then(() =>
       runCmd("hc", ["rm", name], { timeoutMs: HC_CMD_TIMEOUT_MS }),
     );
+  };
+
+  /**
+   * Terminal text of an hc builder (screen + retained history), JSON API only
+   * — never screen scraping. Never rejects: a failed read yields "".
+   */
+  const hcReadText = async (name: string, lines: number): Promise<string> => {
+    const r = await runCmd("hc", ["read", name, "--json", "--lines", String(lines)], { timeoutMs: HC_CMD_TIMEOUT_MS });
+    const j = r.stdout ? tryParseJson(r.stdout) : null;
+    return j && typeof j.text === "string" ? j.text : r.stdout || "";
   };
 
   const cleanup = (): void => {
@@ -603,7 +730,8 @@ export function createBuilder(opts: {
       return null;
     }
 
-    const deadline = Date.now() + BUILDER_TIMEOUT_MS;
+    const startedAt = Date.now();
+    const deadline = startedAt + BUILDER_TIMEOUT_MS;
     let info: Record<string, any> | null = null;
     for (;;) {
       const remaining = deadline - Date.now();
@@ -612,9 +740,7 @@ export function createBuilder(opts: {
         // output is read BEFORE the kill and included in stderr (bug report:
         // a builder that dies at turn 0, e.g. "No API key found", otherwise
         // leaves no trace and the failure is only visible after 15 min).
-        const tr = await runCmd("hc", ["read", name, "--json", "--lines", String(HC_READ_LINES)], { timeoutMs: HC_CMD_TIMEOUT_MS });
-        const tj = tr.stdout ? tryParseJson(tr.stdout) : null;
-        const tout: string = tj && typeof tj.text === "string" ? tj.text : tr.stdout;
+        const tout = await hcReadText(name, HC_READ_LINES);
         hcKillRm(name);
         hcTerminal = null;
         return {
@@ -626,7 +752,12 @@ export function createBuilder(opts: {
           terminal: name,
         };
       }
-      const slice = Math.min(remaining, HC_WAIT_SLICE_MS);
+      // Vector 12 — startup watchdog: while the child has not produced a turn
+      // yet, wait in 30 s slices (90 s at most) and inspect the screen. A
+      // provider/credential failure is printed once and then the TUI idles
+      // for ever; the step must come back in ~30 s, not after 15 min.
+      const booting = Date.now() - startedAt < BUILDER_STARTUP_MAX_WAIT_MS;
+      const slice = Math.min(remaining, booting ? BUILDER_STARTUP_WATCHDOG_MS : HC_WAIT_SLICE_MS);
       const w = await runCmd(
         "hc",
         ["wait", name, "--json", "--timeout", String(Math.max(1, Math.ceil(slice / 1000)))],
@@ -648,6 +779,34 @@ export function createBuilder(opts: {
       const state = info?.state;
       const status = info?.status?.state;
       if (state === "finished" || status === "done" || status === "blocked" || status === "error") break;
+      const turn = typeof info?.turn === "number" ? info.turn : 0;
+      if (booting && turn === 0) {
+        // The prompt has not started a turn: either the child is still
+        // booting, or it already failed and idles. Text decides (the hc
+        // status stays "idle" for a dead child).
+        const tout = await hcReadText(name, WATCHDOG_READ_LINES);
+        const fatal = isFatalChildOutput(tout);
+        const bootMs = Date.now() - startedAt;
+        const stalled = bootMs >= BUILDER_STARTUP_WATCHDOG_MS && (status === "idle" || status === "done");
+        const hopeless = bootMs >= BUILDER_STARTUP_MAX_WAIT_MS;
+        if (fatal || stalled || hopeless) {
+          const reason = fatal
+            ? `child cannot authenticate: ${fatal}`
+            : stalled
+              ? `child never started (idle, no turn after ${Math.round(bootMs / 1000)} s)`
+              : `child never started (no turn after ${Math.round(bootMs / 1000)} s)`;
+          hcKillRm(name);
+          hcTerminal = null;
+          return {
+            ok: false,
+            level,
+            summary: `fail fast: ${reason} — step re-pending; the builder was stopped after ${Math.round(bootMs / 1000)} s, not ${Math.round(BUILDER_TIMEOUT_MS / 60000)} min. Check the provider login/credentials, then re-approve the step.`,
+            stderr: `hc builder ${name} stopped by the startup watchdog (${reason})\n--- terminal output (data) ---\n${tailText(tout, STDERR_TAIL_CHARS) || "(no output)"}`,
+            changedFiles: [],
+            terminal: name,
+          };
+        }
+      }
       // Still working (wait returned on a check-in or a report) → wait again.
     }
 
@@ -761,7 +920,9 @@ export function createBuilder(opts: {
               ? "aborted: step re-pending"
               : outcome.spawnError
                 ? `spawn failed: ${outcome.spawnError.message}`
-                : `subagent exited code=${outcome.code ?? "?"} signal=${outcome.signal ?? "?"} — step re-pending`;
+                : (isFatalChildOutput(stderr)
+                    ? `fail fast: child cannot authenticate (${isFatalChildOutput(stderr)}) — step re-pending; the subagent exited before its first turn`
+                    : `subagent exited code=${outcome.code ?? "?"} signal=${outcome.signal ?? "?"} — step re-pending`);
         resolve({
           ok,
           spawnFailed: !!outcome.spawnError,
@@ -869,12 +1030,13 @@ export function createBuilder(opts: {
           changedFiles: [],
         };
       }
-      // Credential inheritance: key not on disk (env/runtime) → throwaway
-      // --agent-dir so the child (esp. the hc terminal) authenticates anyway.
-      const agentDir =
-        auth?.apiKey && (auth.source === "environment" || auth.source === "runtime") && auth.provider === provider
-          ? prepareChildAgentDir(provider, auth.apiKey)
-          : null;
+      // Vector 11: EVERY child runs from a throwaway --agent-dir — settings
+      // without pi-compagnon (the gate can never load) but with every provider
+      // extension, plus an auth.json it can resolve (real stored copy, or the
+      // env/runtime key as an api_key entry, since the hc terminal's env is
+      // the hc CORE's). Null → the child uses the real agent dir.
+      const offDisk = auth?.source === "environment" || auth?.source === "runtime";
+      const agentDir = prepareChildAgentDir(provider, offDisk ? auth?.apiKey : undefined);
       if (level === 1) {
         const r = await runHc(step, agentDir);
         if (r) return r;
